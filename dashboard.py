@@ -2025,7 +2025,7 @@ else:
                     "morning_hr": "mean",
                     "ortho_hr_after": "mean",
                     "sleep_hours": "mean",
-                    "appetite_score": "mean"
+                    "appetite_score": "mean",
                     "wellness_score": "mean"
                 }).reset_index()
                 daily_avg = daily_avg.sort_values("log_date").set_index("log_date")
