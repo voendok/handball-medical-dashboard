@@ -1972,23 +1972,32 @@ else:
     with tab_analytics:
         st.header("📈 Аналитика по команде")
         
-        # 1. Выбор периода
+        # 1. Фильтр по спортсменке (Вся команда / Конкретная)
+        athlete_filter_opts = {"Вся команда": None}
+        for _, a in df_athletes_full.iterrows():
+            label = f"№{int(a['jersey_number'])} — {a['full_name']}" if pd.notna(a['jersey_number']) else a['full_name']
+            athlete_filter_opts[label] = a['id']
+            
+        selected_athlete_label = st.selectbox("Кого смотрим?", list(athlete_filter_opts.keys()), key="an_athlete_filter")
+        selected_aid_an = athlete_filter_opts[selected_athlete_label]
+        
+        # 2. Выбор периода
         period = st.radio("Период анализа", ["7 дней", "14 дней", "30 дней"], horizontal=True, index=2)
         days_map = {"7 дней": 7, "14 дней": 14, "30 дней": 30}
         p_days = days_map[period]
         cutoff_date = date.today() - timedelta(days=p_days)
         
-        # Фильтруем глобальные датафреймы по выбранному периоду
-        df_an_logs = df_logs[pd.to_datetime(df_logs["log_date"]).dt.date >= cutoff_date] if not df_logs.empty else pd.DataFrame()
-        df_an_injuries = df_injuries_all[pd.to_datetime(df_injuries_all["incident_date"]).dt.date >= cutoff_date] if not df_injuries_all.empty else pd.DataFrame()
-        
-        # Для RPE нам нужны данные за период. Загрузим их (т.к. глобальной загрузки RPE за период у нас нет)
+        # 3. Загрузка и фильтрация данных
         @st.cache_data(ttl=300)
-        def load_analytics_rpe(days=30):
+        def load_analytics_rpe(days=30, athlete_id=None):
             since = (date.today() - timedelta(days=days)).isoformat()
-            r = supabase.table("session_rpe") \
+            query = supabase.table("session_rpe") \
                 .select("rpe_score, created_at, athlete_id, training_sessions(session_date, session_type)") \
-                .gte("training_sessions.session_date", since).execute()
+                .gte("training_sessions.session_date", since)
+            if athlete_id:
+                query = query.eq("athlete_id", athlete_id)
+            
+            r = query.execute()
             df = pd.DataFrame(r.data)
             if not df.empty:
                 df["session_date"] = df["training_sessions"].apply(lambda x: x["session_date"] if x else None)
@@ -1997,7 +2006,17 @@ else:
                 df["session_date"] = pd.to_datetime(df["session_date"]).dt.date
             return df
             
-        df_an_rpe = load_analytics_rpe(p_days)
+        df_an_rpe = load_analytics_rpe(p_days, selected_aid_an)
+        
+        # Фильтрация логов и травм
+        df_an_logs = df_logs[pd.to_datetime(df_logs["log_date"]).dt.date >= cutoff_date] if not df_logs.empty else pd.DataFrame()
+        if selected_aid_an:
+            df_an_logs = df_an_logs[df_an_logs["athlete_id"] == selected_aid_an]
+            
+        df_an_injuries = df_injuries_all[pd.to_datetime(df_injuries_all["incident_date"]).dt.date >= cutoff_date] if not df_injuries_all.empty else pd.DataFrame()
+        if selected_aid_an and not df_an_injuries.empty:
+            df_an_injuries = df_an_injuries[df_an_injuries["athlete_id"] == selected_aid_an]
+            
 
         # --- БЛОК 1: Общие метрики ---
         st.subheader("📊 Общие показатели")
