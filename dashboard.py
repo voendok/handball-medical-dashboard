@@ -1966,12 +1966,130 @@ else:
                                 except Exception as e:
                                     st.error(f"Ошибка: {e}")
 
-    # ------------------------------------------
+        # ------------------------------------------
     # ВКЛАДКА 3: АНАЛИТИКА
     # ------------------------------------------
     with tab_analytics:
         st.header("📈 Аналитика по команде")
-        st.info("Здесь будут общие графики: травматизм за сезон, общая динамика пульса и т.д.")
+        
+        # 1. Выбор периода
+        period = st.radio("Период анализа", ["7 дней", "14 дней", "30 дней"], horizontal=True, index=2)
+        days_map = {"7 дней": 7, "14 дней": 14, "30 дней": 30}
+        p_days = days_map[period]
+        cutoff_date = date.today() - timedelta(days=p_days)
+        
+        # Фильтруем глобальные датафреймы по выбранному периоду
+        df_an_logs = df_logs[pd.to_datetime(df_logs["log_date"]).dt.date >= cutoff_date] if not df_logs.empty else pd.DataFrame()
+        df_an_injuries = df_injuries_all[pd.to_datetime(df_injuries_all["incident_date"]).dt.date >= cutoff_date] if not df_injuries_all.empty else pd.DataFrame()
+        
+        # Для RPE нам нужны данные за период. Загрузим их (т.к. глобальной загрузки RPE за период у нас нет)
+        @st.cache_data(ttl=300)
+        def load_analytics_rpe(days=30):
+            since = (date.today() - timedelta(days=days)).isoformat()
+            r = supabase.table("session_rpe") \
+                .select("rpe_score, created_at, athlete_id, training_sessions(session_date, session_type)") \
+                .gte("training_sessions.session_date", since).execute()
+            df = pd.DataFrame(r.data)
+            if not df.empty:
+                df["session_date"] = df["training_sessions"].apply(lambda x: x["session_date"] if x else None)
+                df["session_type"] = df["training_sessions"].apply(lambda x: x["session_type"] if x else None)
+                df = df.drop(columns=["training_sessions"])
+                df["session_date"] = pd.to_datetime(df["session_date"]).dt.date
+            return df
+            
+        df_an_rpe = load_analytics_rpe(p_days)
+
+        # --- БЛОК 1: Общие метрики ---
+        st.subheader("📊 Общие показатели")
+        c1, c2, c3, c4 = st.columns(4)
+        
+        if not df_an_logs.empty:
+            c1.metric("Средний пульс", f"{df_an_logs['morning_hr'].mean():.0f} уд/мин")
+            ortho_diff = (df_an_logs['ortho_hr_after'] - df_an_logs['morning_hr']).mean()
+            c2.metric("Средняя разница", f"{ortho_diff:.0f} уд/мин")
+            c3.metric("Средний сон", f"{df_an_logs['sleep_hours'].mean():.1f} ч")
+            c4.metric("Отчетов сдано", len(df_an_logs))
+        else:
+            st.info("Нет данных за выбранный период.")
+
+        st.divider()
+
+        # --- БЛОК 2: Графики динамики (вкладки) ---
+        chart_tab1, chart_tab2, chart_tab3 = st.tabs(["💓 Пульс и Сон", "🏋️ Нагрузка (RPE)", "🩹 Травматизм"])
+        
+        # 1. Пульс и Сон
+        with chart_tab1:
+            if not df_an_logs.empty:
+                # Группируем по дате (средние значения по команде)
+                daily_avg = df_an_logs.groupby("log_date").agg({
+                    "morning_hr": "mean",
+                    "ortho_hr_after": "mean",
+                    "sleep_hours": "mean",
+                    "appetite_score": "mean"
+                }).reset_index()
+                daily_avg = daily_avg.sort_values("log_date").set_index("log_date")
+                
+                st.markdown("**Средний пульс покоя и ортостатическая разница по команде**")
+                st.line_chart(daily_avg[["morning_hr", "ortho_hr_after"]], use_container_width=True)
+                
+                st.markdown("**Средний сон (часы) и аппетит (1-5)**")
+                st.line_chart(daily_avg[["sleep_hours", "appetite_score"]], use_container_width=True)
+            else:
+                st.info("Нет данных для графиков.")
+
+        # 2. Нагрузка (RPE)
+        with chart_tab2:
+            if not df_an_rpe.empty:
+                st.markdown("**Средний RPE по типам тренировок (чем выше, тем тяжелее)**")
+                rpe_by_type = df_an_rpe.groupby("session_type")["rpe_score"].mean().reset_index()
+                st.bar_chart(rpe_by_type.set_index("session_type"), use_container_width=True)
+                
+                st.markdown("**Динамика среднего RPE по дням**")
+                rpe_by_day = df_an_rpe.groupby("session_date")["rpe_score"].mean().reset_index()
+                rpe_by_day = rpe_by_day.sort_values("session_date").set_index("session_date")
+                st.line_chart(rpe_by_day, use_container_width=True)
+            else:
+                st.info("Нет данных RPE за этот период. (Возможно, тренер еще не выставил оценки).")
+
+        # 3. Травматизм
+        with chart_tab3:
+            if not df_an_injuries.empty:
+                st.markdown("**Травмы за период**")
+                # Группируем по частям тела
+                injury_by_part = df_an_injuries["body_part"].value_counts().reset_index()
+                injury_by_part.columns = ["Часть тела", "Количество"]
+                st.bar_chart(injury_by_part.set_index("Часть тела"), use_container_width=True)
+                
+                st.markdown("**Пропущено дней из-за травм (по спортсменкам)**")
+                days_by_athlete = df_an_injuries.groupby("full_name")["days_lost"].sum().reset_index()
+                days_by_athlete = days_by_athlete.sort_values("days_lost", ascending=False)
+                st.dataframe(days_by_athlete.rename(columns={"full_name": "ФИО", "days_lost": "Пропущено дней"}), use_container_width=True, hide_index=True)
+            else:
+                st.success("✅ За этот период травм не зафиксировано!")
+
+        st.divider()
+
+        # --- БЛОК 3: Персональный рейтинг (Кто в зоне риска) ---
+        st.subheader("⚠️ Требуют внимания (по плохим показателям)")
+        
+        if not df_an_logs.empty:
+            # Считаем количество "плохих" дней для каждой спортсменки (та же логика, что в get_athlete_status)
+            ortho_diff = df_an_logs["ortho_hr_after"] - df_an_logs["morning_hr"]
+            bad_conditions = (
+                (ortho_diff < 0) | 
+                (ortho_diff > 22) | 
+                (df_an_logs["sleep_hours"].isin([1, 2])) | 
+                (df_an_logs["appetite_score"].isin([1, 2]))
+            )
+            df_bad = df_an_logs[bad_conditions]
+            
+            if not df_bad.empty:
+                # Группируем по спортсменке и считаем кол-во плохих дней
+                risk_df = df_bad.groupby("full_name").size().reset_index(name="Кол-во плохих дней")
+                risk_df = risk_df.sort_values("Кол-во плохих дней", ascending=False)
+                st.dataframe(risk_df.rename(columns={"full_name": "ФИО"}), use_container_width=True, hide_index=True)
+            else:
+                st.success("✅ За выбранный период плохих показателей ни у кого не было!")
 
     # ------------------------------------------
     # ВКЛАДКА 4: СПРАВОЧНИКИ
