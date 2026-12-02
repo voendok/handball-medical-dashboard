@@ -2007,7 +2007,7 @@ else:
             c1.metric("Средний пульс", f"{df_an_logs['morning_hr'].mean():.0f} уд/мин")
             ortho_diff = (df_an_logs['ortho_hr_after'] - df_an_logs['morning_hr']).mean()
             c2.metric("Средняя разница", f"{ortho_diff:.0f} уд/мин")
-            c3.metric("Средний сон", f"{df_an_logs['sleep_hours'].mean():.1f} ч")
+            c3.metric("Средний сон", f"{df_an_logs['sleep_hours'].mean():.1f} б.")
             c4.metric("Отчетов сдано", len(df_an_logs))
         else:
             st.info("Нет данных за выбранный период.")
@@ -2026,14 +2026,15 @@ else:
                     "ortho_hr_after": "mean",
                     "sleep_hours": "mean",
                     "appetite_score": "mean"
+                    "wellness_score": "mean"
                 }).reset_index()
                 daily_avg = daily_avg.sort_values("log_date").set_index("log_date")
                 
                 st.markdown("**Средний пульс покоя и ортостатическая разница по команде**")
                 st.line_chart(daily_avg[["morning_hr", "ortho_hr_after"]], use_container_width=True)
                 
-                st.markdown("**Средний сон (часы) и аппетит (1-5)**")
-                st.line_chart(daily_avg[["sleep_hours", "appetite_score"]], use_container_width=True)
+                st.markdown("**Средние оценки: Сон, Аппетит, Самочувствие (от 1 до 5 баллов)**")
+                st.line_chart(daily_avg[["sleep_hours", "appetite_score", "wellness_score"]], use_container_width=True)
             else:
                 st.info("Нет данных для графиков.")
 
