@@ -2090,7 +2090,7 @@ else:
         # 2. Нагрузка (RPE)
         with chart_tab2:
             if not df_an_rpe.empty:
-                # --- БЛОК: Сравнение оценок Тренера и Спортсменок ---
+                # --- БЛОК 1: Сравнение оценок Тренера и Спортсменок ---
                 st.markdown("### ⚖️ Сравнение оценок: Тренер vs Спортсменки")
                 st.info("Разница показывает, насколько тренировка оказалась тяжелее (+) или легче (-) для команды, по сравнению с оценкой тренера.")
                 
@@ -2128,13 +2128,17 @@ else:
                         show_df.columns = ["Дата", "Тип", "Оценка тренера", "Ср. оценка спортсменок", "Разница"]
                         
                         # --- ФОРМАТИРОВАНИЕ ЧИСЕЛ ---
-                        # Округляем и форматируем до 2 знаков после запятой
                         for col in ["Оценка тренера", "Ср. оценка спортсменок", "Разница"]:
                             if col in show_df.columns:
                                 show_df[col] = pd.to_numeric(show_df[col], errors='coerce').round(2)
                         
+                        # Подсветка
                         def highlight_delta(val):
-                            ...
+                            try:
+                                v = float(val)
+                                if v > 2: return "background-color: #ffcccc" # Красный (слишком тяжело)
+                                if v < -2: return "background-color: #ccffcc" # Зеленый (слишком легко)
+                            except: pass
                             return ""
                         
                         # Применяем стили и формат вывода
@@ -2148,23 +2152,14 @@ else:
                         
                         st.dataframe(styled_df, use_container_width=True, hide_index=True)
                         
-                        # Подсветка: если разница > 2 или < -2 — это важно
-                        def highlight_delta(val):
-                            try:
-                                v = float(val)
-                                if v > 2: return "background-color: #ffcccc" # Красный (слишком тяжело)
-                                if v < -2: return "background-color: #ccffcc" # Зеленый (слишком легко)
-                            except: pass
-                            return ""
-                        
-                        styled_df = show_df.style.map(highlight_delta, subset=["Разница"])
-                        st.dataframe(styled_df, use_container_width=True, hide_index=True)
-                        
                     else:
                         st.warning("Нет тренировок, где есть и оценка тренера, и оценки спортсменок.")
                 else:
                     st.info("Тренер пока не оценивал тренировки за этот период.")
-                # --- НОВЫЙ БЛОК: Анализ отклонений спортсменок ---
+
+                st.divider()
+
+                # --- БЛОК 2: Анализ отклонений спортсменок (Outliers) ---
                 st.markdown("### 🔍 Кто чаще всего отклоняется от оценки команды?")
                 st.info("Показывает, насколько оценки конкретной спортсменки отличаются от среднего балла команды на той же тренировке. "
                         "Положительное значение (красное) — завышает оценки. Отрицательное (синее) — занижает.")
@@ -2194,7 +2189,7 @@ else:
                     outlier_df = merged_ath.groupby(["jersey_number", "full_name"])["diff"].mean().reset_index()
                     outlier_df["diff"] = outlier_df["diff"].round(2)
                     
-                    # Сортируем по величине отклонения (сначала те, кто завышает, потом те, кто занижает)
+                    # Сортируем по величине отклонения
                     outlier_df = outlier_df.sort_values("diff", ascending=False)
                     
                     # Переименовываем для вывода
@@ -2209,28 +2204,23 @@ else:
                     def style_outliers(val):
                         try:
                             v = float(val)
-                            if v >= 1.5: return "background-color: #ffcccc; color: #cc0000; font-weight: bold;" 
+                            if v >= 1.5: return "background-color: #ffcccc; color: #cc0000; font-weight: bold;"
                             if v <= -1.5: return "background-color: #cce5ff; color: #0066cc; font-weight: bold;"
                         except: pass
                         return ""
                     
-                    # --- ФОРМАТИРОВАНИЕ ЧИСЕЛ (округляем до 2 знаков) ---
                     st.dataframe(
                         outlier_df.style \
                             .format({"Ср. отклонение от команды": "{:.2f}"}, na_rep="—") \
                             .map(style_outliers, subset=["Ср. отклонение от команды"]),
                         use_container_width=True, hide_index=True
                     )
-                    
-                    st.dataframe(
-                        outlier_df.style.map(style_outliers, subset=["Ср. отклонение от команды"]),
-                        use_container_width=True, hide_index=True
-                    )
                 else:
                     st.info("Пока нет оценок от спортсменок.")
+
                 st.divider()
 
-                # --- СУЩЕСТВУЮЩИЕ ГРАФИКИ ---
+                # --- БЛОК 3: Графики ---
                 st.markdown("**Средний RPE по типам тренировок**")
                 rpe_by_type = df_an_rpe.groupby("session_type")["rpe_score"].mean().reset_index()
                 st.bar_chart(rpe_by_type.set_index("session_type"), use_container_width=True)
@@ -2241,46 +2231,6 @@ else:
                 st.line_chart(rpe_by_day, use_container_width=True)
             else:
                 st.info("Нет данных RPE за этот период.")
-
-        # 3. Травматизм
-        with chart_tab3:
-            if not df_an_injuries.empty:
-                st.markdown("**Травмы за период**")
-                # Группируем по частям тела
-                injury_by_part = df_an_injuries["body_part"].value_counts().reset_index()
-                injury_by_part.columns = ["Часть тела", "Количество"]
-                st.bar_chart(injury_by_part.set_index("Часть тела"), use_container_width=True)
-                
-                st.markdown("**Пропущено дней из-за травм (по спортсменкам)**")
-                days_by_athlete = df_an_injuries.groupby("full_name")["days_lost"].sum().reset_index()
-                days_by_athlete = days_by_athlete.sort_values("days_lost", ascending=False)
-                st.dataframe(days_by_athlete.rename(columns={"full_name": "ФИО", "days_lost": "Пропущено дней"}), use_container_width=True, hide_index=True)
-            else:
-                st.success("✅ За этот период травм не зафиксировано!")
-
-        st.divider()
-
-        # --- БЛОК 3: Персональный рейтинг (Кто в зоне риска) ---
-        st.subheader("⚠️ Требуют внимания (по плохим показателям)")
-        
-        if not df_an_logs.empty:
-            # Считаем количество "плохих" дней для каждой спортсменки (та же логика, что в get_athlete_status)
-            ortho_diff = df_an_logs["ortho_hr_after"] - df_an_logs["morning_hr"]
-            bad_conditions = (
-                (ortho_diff < 0) | 
-                (ortho_diff > 22) | 
-                (df_an_logs["sleep_hours"].isin([1, 2])) | 
-                (df_an_logs["appetite_score"].isin([1, 2]))
-            )
-            df_bad = df_an_logs[bad_conditions]
-            
-            if not df_bad.empty:
-                # Группируем по спортсменке и считаем кол-во плохих дней
-                risk_df = df_bad.groupby("full_name").size().reset_index(name="Кол-во плохих дней")
-                risk_df = risk_df.sort_values("Кол-во плохих дней", ascending=False)
-                st.dataframe(risk_df.rename(columns={"full_name": "ФИО"}), use_container_width=True, hide_index=True)
-            else:
-                st.success("✅ За выбранный период плохих показателей ни у кого не было!")
 
     # ------------------------------------------
     # ВКЛАДКА 4: СПРАВОЧНИКИ
