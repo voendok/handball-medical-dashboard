@@ -718,12 +718,17 @@ else:
                         has_pending = True
                         continue
                     
-                    # Проверяем оценку (СРАВНИВАЕМ КАК СТРОКИ)
+                    # Проверяем оценку (СРАВНИВАЕМ КАК ЦЕЛЫЕ ЧИСЛА, ЧТОБЫ ИЗБЕЖАТЬ 10.0 vs 10)
                     if not df_today_rpe.empty:
+                        # Приводим обе колонки к int, затем к str для надежности
+                        rpe_aid = df_today_rpe["athlete_id"].astype(float).astype(int).astype(str)
+                        rpe_sid = df_today_rpe["session_id"].astype(float).astype(int).astype(str)
+                        
                         my_rpe = df_today_rpe[
-                            (df_today_rpe["athlete_id"].astype(str) == str(aid)) & 
-                            (df_today_rpe["session_id"].astype(str) == str(session_id))
+                            (rpe_aid == str(int(aid))) & 
+                            (rpe_sid == str(int(session_id)))
                         ]
+                        
                         if my_rpe.empty:
                             has_missing = True
                     else:
