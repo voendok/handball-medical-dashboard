@@ -670,10 +670,10 @@ else:
                 if df_today_att.empty or df_today_sessions.empty:
                     return "—" 
                 
-                # Какие тренировки сегодня она посетила?
+                # Ищем спортсменку в списке посещаемости на СЕГОДНЯ
                 my_att = df_today_att[df_today_att["athlete_id"].astype(str) == str(aid)]
                 if my_att.empty:
-                    return "—" 
+                    return "—" # Её нет в списке посещаемости (не была отмечена тренером)
                 
                 import datetime
                 now = datetime.datetime.now()
@@ -683,7 +683,6 @@ else:
                 for _, att_row in my_att.iterrows():
                     session_id = att_row["session_id"]
                     
-                    # Находим время начала этой тренировки в df_today_sessions
                     sess_info = df_today_sessions[df_today_sessions["id"] == session_id]
                     if sess_info.empty:
                         continue
@@ -695,25 +694,23 @@ else:
                         start_time = datetime.datetime.strptime(start_time_str, "%H:%M").time()
                         
                     start_dt = datetime.datetime.combine(datetime.date.today(), start_time)
-                    end_dt = start_dt + datetime.timedelta(hours=2) # Даем 2 часа
+                    end_dt = start_dt + datetime.timedelta(hours=2)
                     
-                    # Если время тренировки еще не наступило — пропускаем её (не требуем оценку)
                     if now < end_dt:
                         has_pending = True
                         continue
                     
-                    # Если время пришло, проверяем оценку
+                    # Проверяем, есть ли оценка от этой спортсменки на эту тренировку
                     if not df_today_rpe.empty:
                         my_rpe = df_today_rpe[
                             (df_today_rpe["athlete_id"].astype(str) == str(aid)) & 
-                            (df_today_rpe["session_id"] == session_id)
+                            (df_today_rpe["session_id"].astype(str) == str(session_id))
                         ]
                         if my_rpe.empty:
                             has_missing = True
                     else:
                         has_missing = True
 
-                # Формируем итоговый статус
                 if has_missing:
                     return "🔴 Должник"
                 elif has_pending:
