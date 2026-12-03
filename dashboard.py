@@ -2127,6 +2127,27 @@ else:
                         show_df = merged[["session_date", "session_type", "rpe_score", "Спортсменки", "Разница (Тренер - Спортсменки)"]].copy()
                         show_df.columns = ["Дата", "Тип", "Оценка тренера", "Ср. оценка спортсменок", "Разница"]
                         
+                        # --- ФОРМАТИРОВАНИЕ ЧИСЕЛ ---
+                        # Округляем и форматируем до 2 знаков после запятой
+                        for col in ["Оценка тренера", "Ср. оценка спортсменок", "Разница"]:
+                            if col in show_df.columns:
+                                show_df[col] = pd.to_numeric(show_df[col], errors='coerce').round(2)
+                        
+                        def highlight_delta(val):
+                            ...
+                            return ""
+                        
+                        # Применяем стили и формат вывода
+                        styled_df = show_df.style \
+                            .format({
+                                "Оценка тренера": "{:.2f}",
+                                "Ср. оценка спортсменок": "{:.2f}",
+                                "Разница": "{:.2f}"
+                            }, na_rep="—") \
+                            .map(highlight_delta, subset=["Разница"])
+                        
+                        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+                        
                         # Подсветка: если разница > 2 или < -2 — это важно
                         def highlight_delta(val):
                             try:
@@ -2188,10 +2209,18 @@ else:
                     def style_outliers(val):
                         try:
                             v = float(val)
-                            if v >= 1.5: return "background-color: #ffcccc; color: #cc0000; font-weight: bold;" # Сильно завышает
-                            if v <= -1.5: return "background-color: #cce5ff; color: #0066cc; font-weight: bold;" # Сильно занижает
+                            if v >= 1.5: return "background-color: #ffcccc; color: #cc0000; font-weight: bold;" 
+                            if v <= -1.5: return "background-color: #cce5ff; color: #0066cc; font-weight: bold;"
                         except: pass
                         return ""
+                    
+                    # --- ФОРМАТИРОВАНИЕ ЧИСЕЛ (округляем до 2 знаков) ---
+                    st.dataframe(
+                        outlier_df.style \
+                            .format({"Ср. отклонение от команды": "{:.2f}"}, na_rep="—") \
+                            .map(style_outliers, subset=["Ср. отклонение от команды"]),
+                        use_container_width=True, hide_index=True
+                    )
                     
                     st.dataframe(
                         outlier_df.style.map(style_outliers, subset=["Ср. отклонение от команды"]),
