@@ -424,10 +424,10 @@ def load_lab_results():
 
 @st.cache_data(ttl=60)
 def load_today_attendance():
-    """Кто был отмечен на тренировках сегодня"""
+    """Кто был отмечен на тренировках сегодня (включая время начала)"""
     today = date.today().isoformat()
     r = supabase.table("session_attendance") \
-        .select("athlete_id, session_id, training_sessions!inner(session_date)") \
+        .select("athlete_id, session_id, training_sessions!inner(session_date, start_time)") \
         .eq("training_sessions.session_date", today) \
         .execute()
     return pd.DataFrame(r.data) if r.data else pd.DataFrame()
@@ -659,8 +659,38 @@ else:
                 if my_att.empty:
                     return "—" 
                 
+                # Получаем ID сессий и время их начала
                 session_ids = my_att["session_id"].tolist()
                 
+                # Собираем время начала для всех сессий этой спортсменки
+                # Структура ответа Supabase: row['training_sessions']['start_time']
+                session_times = []
+                for _, row in my_att.iterrows():
+                    ts = row.get("training_sessions")
+                    if ts and ts.get("start_time"):
+                        session_times.append(ts["start_time"])
+                
+                # Если время начала неизвестно — не можем проверить, ставим "—"
+                if not session_times:
+                    return "—"
+
+                # Проверяем, прошло ли 2 часа с начала САМОЙ РАННЕЙ тренировки
+                # (если их две, ждем окончания последней, поэтому берем максимальное время)
+                import datetime
+                now = datetime.datetime.now().time()
+                
+                # Если сейчас утро, а тренировка вечером — она еще не началась
+                # Берем самое позднее время начала
+                latest_start_time = max([datetime.datetime.strptime(t, "%H:%M:%S").time() for t in session_times])
+                
+                # Добавляем 2 часа к времени начала
+                start_dt = datetime.datetime.combine(datetime.date.today(), latest_start_time)
+                end_dt = start_dt + datetime.timedelta(hours=2)
+                
+                if datetime.datetime.now() < end_dt:
+                    return "⏳ Ожидание"
+                
+                # Если время пришло, проверяем оценки
                 if df_today_rpe.empty:
                     return "🔴 Должник"
                 
