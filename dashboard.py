@@ -424,10 +424,20 @@ def load_lab_results():
 
 @st.cache_data(ttl=60)
 def load_today_attendance():
-    """Кто был отмечен на тренировках сегодня"""
+    """Кто был отмечен на тренировках СЕГОДНЯ (берем ID из тренировок на сегодня)"""
     today = date.today().isoformat()
-    # Убираем сложный join, просто берем посещаемость
-    r = supabase.table("session_attendance").select("athlete_id, session_id").execute()
+    # 1. Сначала получаем ID всех тренировок на сегодня
+    r_sessions = supabase.table("training_sessions").select("id").eq("session_date", today).execute()
+    if not r_sessions.data:
+        return pd.DataFrame()
+    
+    today_session_ids = [s["id"] for s in r_sessions.data]
+    
+    # 2. Ищем посещаемость только для этих тренировок
+    r = supabase.table("session_attendance") \
+        .select("athlete_id, session_id") \
+        .in_("session_id", today_session_ids) \
+        .execute()
     return pd.DataFrame(r.data) if r.data else pd.DataFrame()
 
 @st.cache_data(ttl=60)
@@ -441,9 +451,15 @@ def load_today_sessions():
 def load_today_rpe():
     """Кто поставил оценку за сегодняшние тренировки"""
     today = date.today().isoformat()
+    r_sessions = supabase.table("training_sessions").select("id").eq("session_date", today).execute()
+    if not r_sessions.data:
+        return pd.DataFrame()
+    
+    today_session_ids = [s["id"] for s in r_sessions.data]
+    
     r = supabase.table("session_rpe") \
-        .select("athlete_id, session_id, training_sessions!inner(session_date)") \
-        .eq("training_sessions.session_date", today) \
+        .select("athlete_id, session_id") \
+        .in_("session_id", today_session_ids) \
         .execute()
     return pd.DataFrame(r.data) if r.data else pd.DataFrame()
 
@@ -670,10 +686,10 @@ else:
                 if df_today_att.empty or df_today_sessions.empty:
                     return "—" 
                 
-                # Ищем спортсменку в списке посещаемости на СЕГОДНЯ
+                # Ищем спортсменку в списке посещаемости (сравниваем как строки)
                 my_att = df_today_att[df_today_att["athlete_id"].astype(str) == str(aid)]
                 if my_att.empty:
-                    return "—" # Её нет в списке посещаемости (не была отмечена тренером)
+                    return "—" 
                 
                 import datetime
                 now = datetime.datetime.now()
@@ -683,7 +699,8 @@ else:
                 for _, att_row in my_att.iterrows():
                     session_id = att_row["session_id"]
                     
-                    sess_info = df_today_sessions[df_today_sessions["id"] == session_id]
+                    # Находим время начала тренировки
+                    sess_info = df_today_sessions[df_today_sessions["id"].astype(str) == str(session_id)]
                     if sess_info.empty:
                         continue
                         
@@ -696,11 +713,12 @@ else:
                     start_dt = datetime.datetime.combine(datetime.date.today(), start_time)
                     end_dt = start_dt + datetime.timedelta(hours=2)
                     
+                    # Если время еще не пришло
                     if now < end_dt:
                         has_pending = True
                         continue
                     
-                    # Проверяем, есть ли оценка от этой спортсменки на эту тренировку
+                    # Проверяем оценку (СРАВНИВАЕМ КАК СТРОКИ)
                     if not df_today_rpe.empty:
                         my_rpe = df_today_rpe[
                             (df_today_rpe["athlete_id"].astype(str) == str(aid)) & 
