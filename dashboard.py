@@ -424,12 +424,17 @@ def load_lab_results():
 
 @st.cache_data(ttl=60)
 def load_today_attendance():
-    """Кто был отмечен на тренировках сегодня (включая время начала)"""
+    """Кто был отмечен на тренировках сегодня"""
     today = date.today().isoformat()
-    r = supabase.table("session_attendance") \
-        .select("athlete_id, session_id, training_sessions!inner(session_date, start_time)") \
-        .eq("training_sessions.session_date", today) \
-        .execute()
+    # Убираем сложный join, просто берем посещаемость
+    r = supabase.table("session_attendance").select("athlete_id, session_id").execute()
+    return pd.DataFrame(r.data) if r.data else pd.DataFrame()
+
+@st.cache_data(ttl=60)
+def load_today_sessions():
+    """Все тренировки на сегодня (с временем)"""
+    today = date.today().isoformat()
+    r = supabase.table("training_sessions").select("id, start_time, session_type").eq("session_date", today).execute()
     return pd.DataFrame(r.data) if r.data else pd.DataFrame()
 
 @st.cache_data(ttl=60)
@@ -543,6 +548,7 @@ df_positions = load_positions()
 df_exam_categories = load_exam_categories()
 df_today_att = load_today_attendance()
 df_today_rpe = load_today_rpe()
+df_today_sessions = load_today_sessions() 
 
 # ============ ЗАГОЛОВОК ============
 st.title("🏐 Медицинский дашборд команды")
@@ -661,9 +667,10 @@ else:
 
             # 4. Добавляем колонку "Оценка RPE"
             def check_rpe_status(aid):
-                if df_today_att.empty:
+                if df_today_att.empty or df_today_sessions.empty:
                     return "—" 
                 
+                # Какие тренировки сегодня она посетила?
                 my_att = df_today_att[df_today_att["athlete_id"].astype(str) == str(aid)]
                 if my_att.empty:
                     return "—" 
@@ -673,23 +680,22 @@ else:
                 has_missing = False
                 has_pending = False
                 
-                # Перебираем все тренировки, на которые она отмечена
                 for _, att_row in my_att.iterrows():
                     session_id = att_row["session_id"]
-                    ts = att_row.get("training_sessions")
                     
-                    # Если у тренировки нет времени начала, пропускаем проверку
-                    if not ts or not ts.get("start_time"):
+                    # Находим время начала этой тренировки в df_today_sessions
+                    sess_info = df_today_sessions[df_today_sessions["id"] == session_id]
+                    if sess_info.empty:
                         continue
                         
-                    start_time_str = ts["start_time"]
+                    start_time_str = sess_info.iloc[0]["start_time"]
                     try:
                         start_time = datetime.datetime.strptime(start_time_str, "%H:%M:%S").time()
                     except ValueError:
                         start_time = datetime.datetime.strptime(start_time_str, "%H:%M").time()
                         
                     start_dt = datetime.datetime.combine(datetime.date.today(), start_time)
-                    end_dt = start_dt + datetime.timedelta(hours=2) # Даем 2 часа после начала
+                    end_dt = start_dt + datetime.timedelta(hours=2) # Даем 2 часа
                     
                     # Если время тренировки еще не наступило — пропускаем её (не требуем оценку)
                     if now < end_dt:
@@ -714,7 +720,7 @@ else:
                     return "⏳ Ожидание"
                 else:
                     return "✅ Сдал"
-
+                
             def get_rpe_text(full_name):
                 ath_row = df_athletes_full[df_athletes_full["full_name"] == full_name]
                 if ath_row.empty:
