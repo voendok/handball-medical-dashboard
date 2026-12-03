@@ -668,38 +668,52 @@ else:
                 if my_att.empty:
                     return "—" 
                 
-                session_ids = my_att["session_id"].tolist()
-                
-                # 1. СНАЧАЛА ПРОВЕРЯЕМ: если оценка уже есть, то неважно, когда началась тренировка!
-                if not df_today_rpe.empty:
-                    my_rpe = df_today_rpe[df_today_rpe["athlete_id"].astype(str) == str(aid)]
-                    rated_sessions = my_rpe["session_id"].tolist()
-                    
-                    # Если она оценила ВСЕ свои тренировки на сегодня — возвращаем "Сдал"
-                    if all(sid in rated_sessions for sid in session_ids):
-                        return "✅ Сдал"
-                
-                # 2. Если оценки нет, проверяем время (ждем 2 часа после начала)
-                session_times = []
-                for _, row in my_att.iterrows():
-                    ts = row.get("training_sessions")
-                    if ts and ts.get("start_time"):
-                        session_times.append(ts["start_time"])
-                
-                if not session_times:
-                    return "—"
-
                 import datetime
-                latest_start_time = max([datetime.datetime.strptime(t, "%H:%M:%S").time() for t in session_times])
-                start_dt = datetime.datetime.combine(datetime.date.today(), latest_start_time)
-                end_dt = start_dt + datetime.timedelta(hours=2)
+                now = datetime.datetime.now()
+                has_missing = False
+                has_pending = False
                 
-                # Если время еще не пришло — ставим "Ожидание"
-                if datetime.datetime.now() < end_dt:
+                # Перебираем все тренировки, на которые она отмечена
+                for _, att_row in my_att.iterrows():
+                    session_id = att_row["session_id"]
+                    ts = att_row.get("training_sessions")
+                    
+                    # Если у тренировки нет времени начала, пропускаем проверку
+                    if not ts or not ts.get("start_time"):
+                        continue
+                        
+                    start_time_str = ts["start_time"]
+                    try:
+                        start_time = datetime.datetime.strptime(start_time_str, "%H:%M:%S").time()
+                    except ValueError:
+                        start_time = datetime.datetime.strptime(start_time_str, "%H:%M").time()
+                        
+                    start_dt = datetime.datetime.combine(datetime.date.today(), start_time)
+                    end_dt = start_dt + datetime.timedelta(hours=2) # Даем 2 часа после начала
+                    
+                    # Если время тренировки еще не наступило — пропускаем её (не требуем оценку)
+                    if now < end_dt:
+                        has_pending = True
+                        continue
+                    
+                    # Если время пришло, проверяем оценку
+                    if not df_today_rpe.empty:
+                        my_rpe = df_today_rpe[
+                            (df_today_rpe["athlete_id"].astype(str) == str(aid)) & 
+                            (df_today_rpe["session_id"] == session_id)
+                        ]
+                        if my_rpe.empty:
+                            has_missing = True
+                    else:
+                        has_missing = True
+
+                # Формируем итоговый статус
+                if has_missing:
+                    return "🔴 Должник"
+                elif has_pending:
                     return "⏳ Ожидание"
-                
-                # Если время пришло, а оценки нет — "Должник"
-                return "🔴 Должник"
+                else:
+                    return "✅ Сдал"
 
             def get_rpe_text(full_name):
                 ath_row = df_athletes_full[df_athletes_full["full_name"] == full_name]
