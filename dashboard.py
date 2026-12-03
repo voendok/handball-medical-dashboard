@@ -668,49 +668,38 @@ else:
                 if my_att.empty:
                     return "—" 
                 
-                # Получаем ID сессий и время их начала
                 session_ids = my_att["session_id"].tolist()
                 
-                # Собираем время начала для всех сессий этой спортсменки
-                # Структура ответа Supabase: row['training_sessions']['start_time']
+                # 1. СНАЧАЛА ПРОВЕРЯЕМ: если оценка уже есть, то неважно, когда началась тренировка!
+                if not df_today_rpe.empty:
+                    my_rpe = df_today_rpe[df_today_rpe["athlete_id"].astype(str) == str(aid)]
+                    rated_sessions = my_rpe["session_id"].tolist()
+                    
+                    # Если она оценила ВСЕ свои тренировки на сегодня — возвращаем "Сдал"
+                    if all(sid in rated_sessions for sid in session_ids):
+                        return "✅ Сдал"
+                
+                # 2. Если оценки нет, проверяем время (ждем 2 часа после начала)
                 session_times = []
                 for _, row in my_att.iterrows():
                     ts = row.get("training_sessions")
                     if ts and ts.get("start_time"):
                         session_times.append(ts["start_time"])
                 
-                # Если время начала неизвестно — не можем проверить, ставим "—"
                 if not session_times:
                     return "—"
 
-                # Проверяем, прошло ли 2 часа с начала САМОЙ РАННЕЙ тренировки
-                # (если их две, ждем окончания последней, поэтому берем максимальное время)
                 import datetime
-                now = datetime.datetime.now().time()
-                
-                # Если сейчас утро, а тренировка вечером — она еще не началась
-                # Берем самое позднее время начала
                 latest_start_time = max([datetime.datetime.strptime(t, "%H:%M:%S").time() for t in session_times])
-                
-                # Добавляем 2 часа к времени начала
                 start_dt = datetime.datetime.combine(datetime.date.today(), latest_start_time)
                 end_dt = start_dt + datetime.timedelta(hours=2)
                 
+                # Если время еще не пришло — ставим "Ожидание"
                 if datetime.datetime.now() < end_dt:
                     return "⏳ Ожидание"
                 
-                # Если время пришло, проверяем оценки
-                if df_today_rpe.empty:
-                    return "🔴 Должник"
-                
-                my_rpe = df_today_rpe[df_today_rpe["athlete_id"].astype(str) == str(aid)]
-                rated_sessions = my_rpe["session_id"].tolist()
-                
-                for sid in session_ids:
-                    if sid not in rated_sessions:
-                        return "🔴 Должник"
-                
-                return "✅ Сдал"
+                # Если время пришло, а оценки нет — "Должник"
+                return "🔴 Должник"
 
             def get_rpe_text(full_name):
                 ath_row = df_athletes_full[df_athletes_full["full_name"] == full_name]
