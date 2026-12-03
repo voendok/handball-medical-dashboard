@@ -2113,7 +2113,62 @@ else:
                         st.warning("Нет тренировок, где есть и оценка тренера, и оценки спортсменок.")
                 else:
                     st.info("Тренер пока не оценивал тренировки за этот период.")
-
+                # --- НОВЫЙ БЛОК: Анализ отклонений спортсменок ---
+                st.markdown("### 🔍 Кто чаще всего отклоняется от оценки команды?")
+                st.info("Показывает, насколько оценки конкретной спортсменки отличаются от среднего балла команды на той же тренировке. "
+                        "Положительное значение (красное) — завышает оценки. Отрицательное (синее) — занижает.")
+                
+                # Получаем данные по спортсменкам (с именами)
+                r_athletes = supabase.table("session_rpe") \
+                    .select("session_id, rpe_score, athlete_id, athletes(full_name, jersey_number)") \
+                    .not_.is_("athlete_id", "null").execute()
+                df_ath_rpe = pd.DataFrame(r_athletes.data)
+                
+                if not df_ath_rpe.empty:
+                    df_ath_rpe["full_name"] = df_ath_rpe["athletes"].apply(lambda x: x["full_name"] if x else None)
+                    df_ath_rpe["jersey_number"] = df_ath_rpe["athletes"].apply(lambda x: x["jersey_number"] if x else None)
+                    df_ath_rpe = df_ath_rpe.drop(columns=["athletes"])
+                    
+                    # Считаем среднюю оценку команды по каждой тренировке (session_id)
+                    session_avg = df_ath_rpe.groupby("session_id")["rpe_score"].mean().reset_index()
+                    session_avg.rename(columns={"rpe_score": "team_avg"}, inplace=True)
+                    
+                    # Присоединяем среднюю оценку к каждому ответу спортсменки
+                    merged_ath = pd.merge(df_ath_rpe, session_avg, on="session_id", how="left")
+                    
+                    # Считаем отклонение (Оценка спортсменки - Средняя оценка команды)
+                    merged_ath["diff"] = merged_ath["rpe_score"] - merged_ath["team_avg"]
+                    
+                    # Группируем по спортсменке и считаем среднее отклонение за период
+                    outlier_df = merged_ath.groupby(["jersey_number", "full_name"])["diff"].mean().reset_index()
+                    outlier_df["diff"] = outlier_df["diff"].round(2)
+                    
+                    # Сортируем по величине отклонения (сначала те, кто завышает, потом те, кто занижает)
+                    outlier_df = outlier_df.sort_values("diff", ascending=False)
+                    
+                    # Переименовываем для вывода
+                    outlier_df = outlier_df.rename(columns={
+                        "jersey_number": "№", 
+                        "full_name": "ФИО", 
+                        "diff": "Ср. отклонение от команды"
+                    })
+                    outlier_df["№"] = outlier_df["№"].apply(lambda x: int(x) if pd.notna(x) else "—")
+                    
+                    # Стилизация таблицы
+                    def style_outliers(val):
+                        try:
+                            v = float(val)
+                            if v >= 1.5: return "background-color: #ffcccc; color: #cc0000; font-weight: bold;" # Сильно завышает
+                            if v <= -1.5: return "background-color: #cce5ff; color: #0066cc; font-weight: bold;" # Сильно занижает
+                        except: pass
+                        return ""
+                    
+                    st.dataframe(
+                        outlier_df.style.map(style_outliers, subset=["Ср. отклонение от команды"]),
+                        use_container_width=True, hide_index=True
+                    )
+                else:
+                    st.info("Пока нет оценок от спортсменок.")
                 st.divider()
 
                 # --- СУЩЕСТВУЮЩИЕ ГРАФИКИ ---
