@@ -571,9 +571,18 @@ if user_role == "athlete" and user_athlete_id:
 #      ДАШБОРД ВРАЧА / ТРЕНЕРА / АДМИНА
 # ==========================================
 else:
-    # Создаем 3 ГЛАВНЫЕ ВКЛАДКИ
-    main_tabs = st.tabs(["📊 Обзор команды", "👤 Карточка спортсменки", "📈 Аналитика", "⚙️ Справочники"])
-    tab_overview, tab_card, tab_analytics, tab_dicts = main_tabs
+    # --- РАЗГРАНИЧЕНИЕ ДОСТУПА ПО РОЛЯМ ---
+    if user_role == "coach":
+        # Тренеру доступны только Обзор и Аналитика
+        main_tabs = st.tabs(["📊 Обзор команды", "📈 Аналитика"])
+        tab_overview, tab_analytics = main_tabs
+        # Создаем заглушки для остальных вкладок, чтобы код ниже не выдавал ошибку
+        tab_card = None
+        tab_dicts = None
+    else:
+        # Врач и администратор видят всё
+        main_tabs = st.tabs(["📊 Обзор команды", "👤 Карточка спортсменки", "📈 Аналитика", "⚙️ Справочники"])
+        tab_overview, tab_card, tab_analytics, tab_dicts = main_tabs
 
     # ------------------------------------------
     # ВКЛАДКА 1: ОБЗОР КОМАНДЫ
@@ -795,1206 +804,1207 @@ else:
     # ------------------------------------------
     # ВКЛАДКА 2: КАРТОЧКА СПОРТСМЕНКИ
     # ------------------------------------------
-    with tab_card:
-        st.header("👤 Карточка спортсменки")
-         # Переключатель режимов
-        mode = st.radio("Режим работы", ["📋 Выбрать существующую", "➕ Добавить новую", "📂 Восстановить из архива"], horizontal=True)
+    if tab_card:
+        with tab_card:
+            st.header("👤 Карточка спортсменки")
+            # Переключатель режимов
+            mode = st.radio("Режим работы", ["📋 Выбрать существующую", "➕ Добавить новую", "📂 Восстановить из архива"], horizontal=True)
 
-        if mode == "📂 Восстановить из архива":
-            st.subheader("Архив спортсменок")
-            df_archived = load_athletes_archived()
-            
-            if df_archived.empty:
-                st.info("В архиве никого нет.")
-            else:
-                st.warning("Здесь находятся спортсменки, которые были удалены из активного списка.")
+            if mode == "📂 Восстановить из архива":
+                st.subheader("Архив спортсменок")
+                df_archived = load_athletes_archived()
                 
-                # Создаем выпадающий список с архивными спортсменками
-                arch_opts = {}
-                for _, row in df_archived.iterrows():
-                    j = int(row['jersey_number']) if pd.notna(row['jersey_number']) else None
-                    label = f"№{j} — {row['full_name']}" if j else row['full_name']
-                    arch_opts[label] = row['id']
+                if df_archived.empty:
+                    st.info("В архиве никого нет.")
+                else:
+                    st.warning("Здесь находятся спортсменки, которые были удалены из активного списка.")
                     
-                selected_arch = st.selectbox("Выберите спортсменку для восстановления", list(arch_opts.keys()))
-                
-                if st.button("♻️ Вернуть в команду", type="primary"):
-                    try:
-                        aid = arch_opts[selected_arch]
-                        supabase.table("athletes").update({"is_active": True}).eq("id", aid).execute()
-                        st.success(f"✅ Спортсменка {selected_arch} возвращена в список!")
-                        st.cache_data.clear()
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Ошибка: {e}")
+                    # Создаем выпадающий список с архивными спортсменками
+                    arch_opts = {}
+                    for _, row in df_archived.iterrows():
+                        j = int(row['jersey_number']) if pd.notna(row['jersey_number']) else None
+                        label = f"№{j} — {row['full_name']}" if j else row['full_name']
+                        arch_opts[label] = row['id']
                         
-        if mode == "➕ Добавить новую":
-            st.subheader("Новая спортсменка")
-            with st.form("form_new_athlete"):
-                c1, c2 = st.columns(2)
-                with c1:
-                    new_full_name = st.text_input("ФИО *", placeholder="Иванова Анна Сергеевна")
-                    new_birth_date = st.date_input("Дата рождения *", value=date(2008, 1, 1))
-                    new_jersey = st.number_input("Игровой номер", min_value=0, max_value=999, value=0)
-                    new_start_year = st.number_input("Год начала занятий", min_value=1950, max_value=date.today().year, value=date.today().year)
-                with c2:
-                    new_phone = st.text_input("Телефон", placeholder="+375 29 123-45-67")
-                    pos_opts = {row['name']: row['id'] for _, row in df_positions.iterrows()}
-                    new_position = st.selectbox("Амплуа", ["— не выбрано —"] + list(pos_opts.keys()))
-                    new_blood_type = st.selectbox("Группа крови", ["— не указана —", "1", "2", "3", "4"])
-                    new_rh = st.selectbox("Резус-фактор", ["— не указан —", "+", "−"])
-                    new_telegram = st.text_input("Telegram ID (если есть)")
-                
-                new_allergies = st.text_area("Аллергии")
-                new_notes = st.text_area("Заметки врача")
-                
-                if st.form_submit_button("💾 Создать спортсменку", type="primary"):
-                    if not new_full_name.strip():
-                        st.error("ФИО обязательно")
-                    else:
+                    selected_arch = st.selectbox("Выберите спортсменку для восстановления", list(arch_opts.keys()))
+                    
+                    if st.button("♻️ Вернуть в команду", type="primary"):
                         try:
-                            supabase.table("athletes").insert({
-                                "full_name": new_full_name.strip(),
-                                "birth_date": new_birth_date.isoformat(),
-                                "jersey_number": int(new_jersey) if new_jersey > 0 else None,
-                                "handball_start_year": int(new_start_year),
-                                "phone": new_phone.strip() or None,
-                                "position_id": pos_opts[new_position] if new_position != "— не выбрано —" else None,
-                                "blood_type": new_blood_type if new_blood_type != "— не указана —" else None,
-                                "rh_factor": new_rh if new_rh != "— не указан —" else None,
-                                "telegram_user_id": new_telegram.strip() or None,
-                                "allergies": new_allergies.strip() or None,
-                                "medical_notes": new_notes.strip() or None,
-                                "is_active": True
-                            }).execute()
-                            st.success(f"✅ Спортсменка {new_full_name} создана!")
+                            aid = arch_opts[selected_arch]
+                            supabase.table("athletes").update({"is_active": True}).eq("id", aid).execute()
+                            st.success(f"✅ Спортсменка {selected_arch} возвращена в список!")
                             st.cache_data.clear()
                             st.rerun()
                         except Exception as e:
                             st.error(f"Ошибка: {e}")
-        
-        else:
-            opts = athlete_options_dict()
-            if not opts:
-                st.info("Нет активных спортсменок.")
-            else:
-                sel_key = st.selectbox("Выберите спортсменку", list(opts.keys()), key="card_select")
-                selected_aid = opts[sel_key]
-                
-                if selected_aid:
-                    # --- ПРОВЕРКА НА ПРОСРОЧЕННЫЙ ОСМОТР ---
-                    if not df_all_exams.empty:
-                        # Ищем осмотры именно для этой спортсменки
-                        my_exams = df_all_exams[df_all_exams["athlete_id"].astype(str) == str(selected_aid)]
-                        
-                        if not my_exams.empty:
-                            # Если осмотры есть, берем последний
-                            last_exam = my_exams.sort_values("examination_date", ascending=False).iloc[0]
-                            next_date = last_exam.get("next_exam_date")
                             
-                            # Проверяем, не просрочен ли он
-                            if pd.notna(next_date) and pd.to_datetime(next_date).date() < date.today():
-                                st.error(f"🔴 **ВНИМАНИЕ!** У спортсменки просрочен медицинский допуск (истек {pd.to_datetime(next_date).strftime('%d.%m.%Y')}). Необходимо пройти осмотр!")
-                        else:
-                            st.warning("⚠️ У спортсменки нет ни одного медосмотра.")
-                    else:
-                        st.warning("⚠️ В базе нет ни одного осмотра.")
-                    # ------------------------------------
-                                        
-                    row = df_athletes_full[df_athletes_full["id"] == selected_aid].iloc[0]
-                
-                # --- ШАПКА КАРТОЧКИ ---
-                with st.expander("📝 Общая информация", expanded=False):
-                    c1, c2, c3 = st.columns(3)
+            if mode == "➕ Добавить новую":
+                st.subheader("Новая спортсменка")
+                with st.form("form_new_athlete"):
+                    c1, c2 = st.columns(2)
                     with c1:
-                        st.markdown(f"**ФИО:** {row.get('full_name', '—')}")
-                        bd = pd.to_datetime(row.get('birth_date')).strftime('%d.%m.%Y') if pd.notna(row.get('birth_date')) else '—'
-                        st.markdown(f"**Дата рождения:** {bd}")
-                        st.markdown(f"**Игровой номер:** {int(row['jersey_number']) if pd.notna(row.get('jersey_number')) else '—'}")
-                        pos_name = "—"
-                        if pd.notna(row.get("position_id")):
-                            pos_match = df_positions[df_positions["id"] == row["position_id"]]
-                            if not pos_match.empty:
-                                pos_name = pos_match.iloc[0]["name"]
-                        st.markdown(f"**Амплуа:** {pos_name}")
+                        new_full_name = st.text_input("ФИО *", placeholder="Иванова Анна Сергеевна")
+                        new_birth_date = st.date_input("Дата рождения *", value=date(2008, 1, 1))
+                        new_jersey = st.number_input("Игровой номер", min_value=0, max_value=999, value=0)
+                        new_start_year = st.number_input("Год начала занятий", min_value=1950, max_value=date.today().year, value=date.today().year)
                     with c2:
-                        bt = row.get('blood_type')
-                        rh = row.get('rh_factor')
-                        blood_str = f"{bt} {rh}" if pd.notna(bt) and pd.notna(rh) else "—"
-                        st.markdown(f"**Группа крови:** {blood_str}")
-                        st.markdown(f"**Год начала:** {int(row['handball_start_year']) if pd.notna(row.get('handball_start_year')) else '—'}")
-                        st.markdown(f"**Телефон:** {row.get('phone') or '—'}")
-                    with c3:
-                        st.markdown(f"**Аллергии:** {row.get('allergies') or '—'}")
-                        st.markdown(f"**Экстренный контакт:** {row.get('emergency_contact') or '—'} {row.get('emergency_phone') or ''}")
-                        st.markdown(f"**Заметки:** {row.get('medical_notes') or '—'}")
-
-                # --- РЕДАКТИРОВАНИЕ ПРОФИЛЯ ---
-                with st.expander("✏️ Редактировать профиль спортсменки"):
-                    with st.form("edit_athlete_form"):
-                        c_e1, c_e2, c_e3 = st.columns(3)
-                        with c_e1:
-                            new_name = st.text_input("ФИО", value=row.get("full_name", ""))
-                            new_bd = st.date_input("Дата рождения", value=pd.to_datetime(row.get("birth_date")).date() if pd.notna(row.get("birth_date")) else date.today())
-                            new_jersey = st.number_input("Игровой номер", min_value=0, max_value=999, value=int(row.get("jersey_number")) if pd.notna(row.get("jersey_number")) else 0)
-                        with c_e2:
-                            pos_opts = {r['name']: r['id'] for _, r in df_positions.iterrows()}
-                            cur_pos_name = "— не выбрано —"
-                            if pd.notna(row.get("position_id")):
-                                for name, pid in pos_opts.items():
-                                    if pid == row["position_id"]:
-                                        cur_pos_name = name
-                                        break
-                            new_pos = st.selectbox("Амплуа", ["— не выбрано —"] + list(pos_opts.keys()), index=list(pos_opts.keys()).index(cur_pos_name) + 1 if cur_pos_name in pos_opts else 0)
-                            new_blood = st.text_input("Группа крови", value=row.get("blood_type", "") or "")
-                            new_rh = st.selectbox("Резус-фактор", ["— не указан —", "+", "−"], index=0 if pd.isna(row.get("rh_factor")) else (1 if row.get("rh_factor") == "+" else 2))
-                            new_phone = st.text_input("Телефон", value=row.get("phone", "") or "")
-                        with c_e3:
-                            new_allergies = st.text_area("Аллергии", value=row.get("allergies", "") or "", height=68)
-                            new_notes = st.text_area("Заметки врача", value=row.get("medical_notes", "") or "", height=68)
-                        
-                        # Две кнопки в один ряд
-                        col_save, col_archive = st.columns([1, 1])
-                        
-                        with col_save:
-                            if st.form_submit_button("💾 Сохранить изменения", type="primary"):
-                                try:
-                                    supabase.table("athletes").update({
-                                        "full_name": new_name.strip(),
-                                        "birth_date": new_bd.isoformat(),
-                                        "jersey_number": int(new_jersey) if new_jersey > 0 else None,
-                                        "position_id": pos_opts[new_pos] if new_pos != "— не выбрано —" else None,
-                                        "blood_type": new_blood.strip() or None,
-                                        "rh_factor": new_rh if new_rh != "— не указан —" else None,
-                                        "phone": new_phone.strip() or None,
-                                        "allergies": new_allergies.strip() or None,
-                                        "medical_notes": new_notes.strip() or None
-                                    }).eq("id", selected_aid).execute()
-                                    st.success("✅ Профиль обновлен!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
-                                    
-                        with col_archive:
-                            # Кнопка архивации (удаления из списка)
-                            if st.form_submit_button("🗑️ Удалить из команды (Архив)", type="secondary"):
-                                try:
-                                    supabase.table("athletes").update({"is_active": False}).eq("id", selected_aid).execute()
-                                    st.success(f"✅ {row.get('full_name')} переведена в архив!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка архивации: {e}")
-
-                # --- ПОДВКЛАДКИ КАРТОЧКИ ---                
-                st.divider()
-
-                # --- ПОДВКЛАДКИ КАРТОЧКИ ---
-                c_tabs = st.tabs([
-                    "📊 Мониторинг", "🩺 Приёмы", "💊 Медикаменты", "🔬 Обследования", 
-                    "🏥 Осмотры", "📏 Антропометрия", "🩹 Травмы"                    
-                ])
-                (c_mon, c_visits, c_meds, c_labs, c_exams, c_anthro, c_inj) = c_tabs
-
-                # 1. МОНИТОРИНГ
-                with c_mon:
-                    st.subheader("📈 Динамика за последние 30 дней")
-                    my_logs = df_logs[df_logs["athlete_id"] == selected_aid] if not df_logs.empty else pd.DataFrame()
+                        new_phone = st.text_input("Телефон", placeholder="+375 29 123-45-67")
+                        pos_opts = {row['name']: row['id'] for _, row in df_positions.iterrows()}
+                        new_position = st.selectbox("Амплуа", ["— не выбрано —"] + list(pos_opts.keys()))
+                        new_blood_type = st.selectbox("Группа крови", ["— не указана —", "1", "2", "3", "4"])
+                        new_rh = st.selectbox("Резус-фактор", ["— не указан —", "+", "−"])
+                        new_telegram = st.text_input("Telegram ID (если есть)")
                     
-                    if my_logs.empty:
-                        st.info("Нет данных за 30 дней.")
-                    else:
-                        dfc = my_logs[["log_date", "morning_hr", "ortho_hr_after", "sleep_hours", "appetite_score"]].sort_values("log_date").set_index("log_date")
-                        st.markdown("**Пульс (лежа / стоя)**")
-                        st.line_chart(dfc[["morning_hr", "ortho_hr_after"]], use_container_width=True)
-                        st.markdown("**Сон и Аппетит (от 1 до 5)**")
-                        st.bar_chart(dfc[["sleep_hours", "appetite_score"]], use_container_width=True)
-
-                # 2. ПРИЁМЫ
-                with c_visits:
-                    st.subheader("🩺 Журнал приёмов")
-                    my_v = df_visits[df_visits["athlete_id"] == selected_aid] if not df_visits.empty else pd.DataFrame()
+                    new_allergies = st.text_area("Аллергии")
+                    new_notes = st.text_area("Заметки врача")
                     
-                    if my_v.empty:
-                        st.info("Приёмов нет.")
-                    else:
-                        # --- ТАБЛИЦА ---
-                        # Берем колонки, которые есть, и переименовываем
-                        d = my_v[["visit_date", "complaints", "diagnosis", "prescriptions", "recommendations"]].copy()
-                        d = d.rename(columns={"visit_date": "Дата", "complaints": "Жалобы", "diagnosis": "Диагноз", "prescriptions": "Назначения", "recommendations": "Рекомендации"})
-                        d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
-                        
-                        # Если диагноз пустой (None), заменяем на текст из diagnosis_text
-                        for idx, r in my_v.iterrows():
-                            if pd.isna(r['diagnosis']) or r['diagnosis'] == "":
-                                if pd.notna(r.get('diagnosis_text')) and r.get('diagnosis_text') != "":
-                                    # Находим в DataFrame и обновляем
-                                    d.loc[idx, "Диагноз"] = r['diagnosis_text']
-                                    
-                        d = d.fillna("—")
-                        st.dataframe(d, use_container_width=True, hide_index=True)
-
-                        # --- РЕДАКТИРОВАНИЕ ---
-                        st.divider()
-                        st.markdown("### ✏️ Редактировать приём")
-                        
-                        visit_options = {"— не выбрано —": None}
-                        for _, r in my_v.iterrows():
-                            label = f"{pd.to_datetime(r['visit_date']).strftime('%d.%m.%Y')} — {r['complaints'][:30] if pd.notna(r['complaints']) else '—'}..."
-                            visit_options[label] = r['id']
-                            
-                        selected_visit_label = st.selectbox("Выберите приём для изменения", list(visit_options.keys()), key="edit_visit_select")
-                        selected_visit_id = visit_options[selected_visit_label]
-                        
-                        if selected_visit_id:
-                            cur_v = my_v[my_v["id"] == selected_visit_id].iloc[0]
-                            
-                            # Получаем текущие привязанные МКБ для этого приёма
-                            current_mkb = get_visit_diagnosis_labels(selected_visit_id)
-                            
-                            with st.form("edit_visit_form"):
-                                e_c1, e_c2 = st.columns(2)
-                                with e_c1:
-                                    e_date = st.date_input("Дата", value=pd.to_datetime(cur_v["visit_date"]).date())
-                                    e_complaints = st.text_area("Жалобы", value=cur_v.get("complaints") or "")
-                                with e_c2:
-                                    e_prescriptions = st.text_input("Назначения", value=cur_v.get("prescriptions") or "")
-                                
-                                # ДОБАВИЛИ ВЫБОР МКБ
-                                selected_diag_ids = render_diagnosis_multiselect(
-                                    label="Диагнозы (МКБ)", 
-                                    default_labels=current_mkb,
-                                    key_suffix=f"edit_visit_{selected_visit_id}"
-                                )
-                                e_diagnosis_text = st.text_input("Диагноз (текстом)", value=cur_v.get("diagnosis_text") or "")
-                                
-                                e_recs = st.text_area("Рекомендации", value=cur_v.get("recommendations") or "")
-                                
-                                col_save, col_del = st.columns([1, 1])
-                                with col_save:
-                                    if st.form_submit_button("💾 Сохранить", type="primary"):
-                                        try:
-                                            # 1. Обновляем сам приём
-                                            supabase.table("doctor_visits").update({
-                                                "visit_date": e_date.isoformat(),
-                                                "complaints": e_complaints.strip() or None,
-                                                "diagnosis_text": e_diagnosis_text.strip() or None,
-                                                "prescriptions": e_prescriptions.strip() or None,
-                                                "recommendations": e_recs.strip() or None,
-                                            }).eq("id", selected_visit_id).execute()
-                                            
-                                            # 2. Удаляем старые МКБ и записываем новые
-                                            supabase.table("visit_diagnoses").delete().eq("visit_id", selected_visit_id).execute()
-                                            for did in selected_diag_ids:
-                                                supabase.table("visit_diagnoses").insert({
-                                                    "visit_id": selected_visit_id,
-                                                    "diagnosis_id": did
-                                                }).execute()
-                                                
-                                            st.success("✅ Приём обновлен!")
-                                            st.cache_data.clear()
-                                            st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Ошибка: {e}")
-                                            
-                                with col_del:
-                                    if st.form_submit_button("🗑️ Удалить приём", type="secondary"):
-                                        supabase.table("doctor_visits").delete().eq("id", selected_visit_id).execute()
-                                        st.success("✅ Приём удален!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-
-                    # --- ДОБАВЛЕНИЕ ПРИЁМА ---
-                    with st.expander("➕ Добавить новый приём"):
-                        # Отдельный блок для добавления нового МКБ (ДО формы!)
-                        with st.expander("🆕 Нет нужного кода МКБ? Добавить сюда"):
-                            nm1, nm2 = st.columns(2)
-                            with nm1:
-                                n_code = st.text_input("Код МКБ", key="new_mkb_code_visit")
-                                n_name = st.text_input("Название", key="new_mkb_name_visit")
-                            with nm2:
-                                n_class = st.text_input("Класс (буква)", key="new_mkb_class_visit")
-                                n_class_name = st.text_input("Название класса", key="new_mkb_classname_visit")
-                            if st.button("💾 Сохранить МКБ", key="btn_save_mkb_visit"):
-                                if n_code.strip() and n_name.strip():
-                                    try:
-                                        supabase.table("dict_diagnoses").insert({
-                                            "mkb_code": n_code.strip(), "name": n_name.strip(),
-                                            "mkb_class": n_class.strip(), "mkb_class_name": n_class_name.strip()
-                                        }).execute()
-                                        st.success("МКБ добавлен! Обновите страницу.")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-
-                        with st.form("new_visit_form"):
-                            n_date = st.date_input("Дата приёма", value=date.today())
-                            n_complaints = st.text_area("Жалобы")
-                            
-                            selected_diag_ids = render_diagnosis_multiselect(
-                                label="Диагнозы (МКБ)", 
-                                key_suffix=f"new_visit_{selected_aid}"
-                            )
-                            n_diagnosis_text = st.text_input("Диагноз (текстом, если нет в МКБ)")
-                            n_prescriptions = st.text_input("Назначения")
-                            n_recs = st.text_area("Рекомендации")
-                            
-                            if st.form_submit_button("💾 Сохранить новый приём", type="primary"):
-                                try:
-                                    resp = supabase.table("doctor_visits").insert({
-                                        "athlete_id": selected_aid,
-                                        "visit_date": n_date.isoformat(),
-                                        "complaints": n_complaints.strip() or None,
-                                        "diagnosis_text": n_diagnosis_text.strip() or None,
-                                        "prescriptions": n_prescriptions.strip() or None,
-                                        "recommendations": n_recs.strip() or None,
-                                    }).execute()
-                                    
-                                    if resp.data and selected_diag_ids:
-                                        new_vid = resp.data[0]["id"]
-                                        for did in selected_diag_ids:
-                                            supabase.table("visit_diagnoses").insert({
-                                                "visit_id": new_vid, "diagnosis_id": did
-                                            }).execute()
-                                            
-                                    st.success("✅ Новый приём сохранен!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
-
-                # 3. ОБСЛЕДОВАНИЯ
-                with c_labs:
-                    st.subheader("🔬 Медицинские обследования")
-                    
-                    # Создаем две подвкладки: Цифры и Документы
-                    lab_subtab1, lab_subtab2 = st.tabs(["📊 Лабораторные данные (Цифры)", "📄 Документы и сканы (PDF)"])
-
-                    # ==========================================
-                    # ПОДВКЛАДКА 1: ЛАБОРАТОРНЫЕ ДАННЫЕ
-                    # ==========================================
-                    with lab_subtab1:
-                        my_l = df_lab[df_lab["athlete_id"] == selected_aid] if not df_lab.empty else pd.DataFrame()
-                        
-                        if my_l.empty:
-                            st.info("Анализов нет.")
+                    if st.form_submit_button("💾 Создать спортсменку", type="primary"):
+                        if not new_full_name.strip():
+                            st.error("ФИО обязательно")
                         else:
-                            # Группировка по датам
-                            my_l["date_obj"] = pd.to_datetime(my_l["measurement_date"]).dt.date
-                            unique_dates = sorted(my_l["date_obj"].unique(), reverse=True)
+                            try:
+                                supabase.table("athletes").insert({
+                                    "full_name": new_full_name.strip(),
+                                    "birth_date": new_birth_date.isoformat(),
+                                    "jersey_number": int(new_jersey) if new_jersey > 0 else None,
+                                    "handball_start_year": int(new_start_year),
+                                    "phone": new_phone.strip() or None,
+                                    "position_id": pos_opts[new_position] if new_position != "— не выбрано —" else None,
+                                    "blood_type": new_blood_type if new_blood_type != "— не указана —" else None,
+                                    "rh_factor": new_rh if new_rh != "— не указан —" else None,
+                                    "telegram_user_id": new_telegram.strip() or None,
+                                    "allergies": new_allergies.strip() or None,
+                                    "medical_notes": new_notes.strip() or None,
+                                    "is_active": True
+                                }).execute()
+                                st.success(f"✅ Спортсменка {new_full_name} создана!")
+                                st.cache_data.clear()
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Ошибка: {e}")
+            
+            else:
+                opts = athlete_options_dict()
+                if not opts:
+                    st.info("Нет активных спортсменок.")
+                else:
+                    sel_key = st.selectbox("Выберите спортсменку", list(opts.keys()), key="card_select")
+                    selected_aid = opts[sel_key]
+                    
+                    if selected_aid:
+                        # --- ПРОВЕРКА НА ПРОСРОЧЕННЫЙ ОСМОТР ---
+                        if not df_all_exams.empty:
+                            # Ищем осмотры именно для этой спортсменки
+                            my_exams = df_all_exams[df_all_exams["athlete_id"].astype(str) == str(selected_aid)]
                             
-                            for d_date in unique_dates:
-                                date_str = d_date.strftime('%d.%m.%Y')
-                                daily_results = my_l[my_l["date_obj"] == d_date]
+                            if not my_exams.empty:
+                                # Если осмотры есть, берем последний
+                                last_exam = my_exams.sort_values("examination_date", ascending=False).iloc[0]
+                                next_date = last_exam.get("next_exam_date")
                                 
-                                with st.expander(f"📅 Анализы от {date_str} ({len(daily_results)} показателей)"):
-                                    # Таблица с подсветкой
-                                    d_show = daily_results[["biomarker_name", "value", "unit", "reference_min", "reference_max"]].copy()
-                                    d_show = d_show.rename(columns={"biomarker_name": "Показатель", "value": "Значение", "unit": "Ед.", "reference_min": "Мин.норма", "reference_max": "Макс.норма"})
-                                    
-                                    # Форматируем числа (убираем лишние нули) и применяем подсветку
-                                    styled_df = d_show.style \
-                                        .format({
-                                            "Значение": "{:g}", 
-                                            "Мин.норма": "{:g}", 
-                                            "Макс.норма": "{:g}"
-                                        }, na_rep="—") \
-                                        .apply(highlight_lab_results, axis=1)
-                                        
-                                    st.dataframe(styled_df, use_container_width=True, hide_index=True)
-                                    
-                                    # Редактирование
-                                    st.markdown("**✏️ Редактировать показатель**")
-                                    edit_options = {f"{row['biomarker_name']} ({row['value']} {row['unit']})": row['id'] for _, row in daily_results.iterrows()}
-                                    selected_lab_label = st.selectbox("Выберите показатель для изменения", ["— не выбрано —"] + list(edit_options.keys()), key=f"edit_lab_select_{d_date}")
-                                    
-                                    if selected_lab_label and selected_lab_label != "— не выбрано —":
-                                        selected_lab_id = edit_options[selected_lab_label]
-                                        cur_l = daily_results[daily_results["id"] == selected_lab_id].iloc[0]
-                                        
-                                        with st.form(f"edit_lab_form_{d_date}"):
-                                            lc1, lc2 = st.columns(2)
-                                            with lc1:
-                                                e_value = st.number_input("Значение", value=float(cur_l["value"]), step=0.1)
-                                            with lc2:
-                                                e_notes = st.text_input("Примечание", value=cur_l.get("notes") or "")
-                                                
-                                            col_save, col_del = st.columns([1, 1])
-                                            with col_save:
-                                                if st.form_submit_button("💾 Сохранить", type="primary"):
-                                                    supabase.table("lab_results").update({
-                                                        "value": e_value,
-                                                        "notes": e_notes.strip() or None
-                                                    }).eq("id", selected_lab_id).execute()
-                                                    st.success("✅ Анализ обновлен!")
-                                                    st.cache_data.clear()
-                                                    st.rerun()
-                                            with col_del:
-                                                if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                                    supabase.table("lab_results").delete().eq("id", selected_lab_id).execute()
-                                                    st.success("✅ Анализ удален!")
-                                                    st.cache_data.clear()
-                                                    st.rerun()
-
-                        # Форма добавления новых цифровых данных
-                        with st.expander("➕ Добавить лабораторный показатель"):
-                            with st.form("new_lab_form"):
-                                l_c1, l_c2 = st.columns(2)
-                                with l_c1:
-                                    l_date = st.date_input("Дата анализа", value=date.today())
-                                    biomarkers_dict = {row['name']: row['id'] for _, row in df_biomarkers.iterrows()}
-                                    l_biomarker = st.selectbox("Показатель", list(biomarkers_dict.keys()))
-                                with l_c2:
-                                    l_value = st.number_input("Значение", value=0.0, step=0.1)
-                                    l_notes = st.text_input("Примечание")
-                                
-                                if st.form_submit_button("💾 Сохранить анализ", type="primary"):
-                                    try:
-                                        supabase.table("lab_results").insert({
-                                            "athlete_id": selected_aid,
-                                            "biomarker_id": biomarkers_dict[l_biomarker],
-                                            "measurement_date": l_date.isoformat(),
-                                            "value": l_value,
-                                            "notes": l_notes.strip() or None
-                                        }).execute()
-                                        st.success("✅ Анализ сохранен!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-
-                    # ==========================================
-                    # ПОДВКЛАДКА 2: ДОКУМЕНТЫ (PDF)
-                    # ==========================================
-                    with lab_subtab2:
-                        my_docs = load_athlete_documents(selected_aid)
-                        
-                        # Берем категории из справочника в базе
-                        categories = df_exam_categories
-                        
-                        # --- УПРАВЛЕНИЕ КАТЕГОРИЯМИ ---
-                        with st.expander("⚙️ Управление категориями обследований"):
-                            new_cat_name = st.text_input("Новая категория", placeholder="Например: Мануальное тестирование")
-                            if st.button("➕ Добавить категорию"):
-                                if new_cat_name.strip():
-                                    try:
-                                        supabase.table("dict_exam_categories").insert({"name": new_cat_name.strip()}).execute()
-                                        st.success("Категория добавлена!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка (возможно, категория уже существует): {e}")
-                        
-                        doc_categories = {}
-                        for cat in categories:
-                            if not my_docs.empty:
-                                if "category" in my_docs.columns:
-                                    my_docs["category"] = my_docs["category"].fillna("Прочее")
-                                    docs_in_cat = my_docs[my_docs["category"] == cat]
-                                else:
-                                    docs_in_cat = pd.DataFrame()
+                                # Проверяем, не просрочен ли он
+                                if pd.notna(next_date) and pd.to_datetime(next_date).date() < date.today():
+                                    st.error(f"🔴 **ВНИМАНИЕ!** У спортсменки просрочен медицинский допуск (истек {pd.to_datetime(next_date).strftime('%d.%m.%Y')}). Необходимо пройти осмотр!")
                             else:
-                                docs_in_cat = pd.DataFrame()
-                                
-                            if not docs_in_cat.empty:
-                                doc_categories[cat] = docs_in_cat
+                                st.warning("⚠️ У спортсменки нет ни одного медосмотра.")
                         else:
-                            for cat_name, docs_df in doc_categories.items():
-                                st.markdown(f"### 📁 {cat_name}")
-                                for _, doc in docs_df.iterrows():
-                                    url = get_public_file_url(doc["file_path"])
-                                    
-                                    with st.expander(f"📄 {doc['file_name']} (от {pd.to_datetime(doc['upload_date']).strftime('%d.%m.%Y')})"):
-                                        st.markdown(f"**Тип:** {doc.get('document_type', '—')}")
-                                        if pd.notna(doc.get("comment")):
-                                            st.markdown(f"**Комментарий:** {doc['comment']}")
-                                        
-                                        # --- ДОБАВИЛИ РЕДАКТИРОВАНИЕ МЕТАДАННЫХ ---
-                                        with st.form(f"edit_doc_meta_{doc['id']}"):
-                                            ec1, ec2 = st.columns(2)
-                                            with ec1:
-                                                new_cat = st.selectbox("Категория", categories, index=categories.index(doc["category"]) if doc["category"] in categories else 3)
-                                                new_date = st.date_input("Дата", value=pd.to_datetime(doc["upload_date"]).date())
-                                            with ec2:
-                                                new_comment = st.text_input("Комментарий", value=doc.get("comment") or "")
+                            st.warning("⚠️ В базе нет ни одного осмотра.")
+                        # ------------------------------------
                                             
-                                            if st.form_submit_button("💾 Обновить данные"):
-                                                supabase.table("documents").update({
-                                                    "category": new_cat,
-                                                    "upload_date": new_date.isoformat(),
-                                                    "comment": new_comment.strip() or None
-                                                }).eq("id", doc["id"]).execute()
-                                                st.success("✅ Данные обновлены!")
-                                                st.cache_data.clear()
-                                                st.rerun()
+                        row = df_athletes_full[df_athletes_full["id"] == selected_aid].iloc[0]
+                    
+                    # --- ШАПКА КАРТОЧКИ ---
+                    with st.expander("📝 Общая информация", expanded=False):
+                        c1, c2, c3 = st.columns(3)
+                        with c1:
+                            st.markdown(f"**ФИО:** {row.get('full_name', '—')}")
+                            bd = pd.to_datetime(row.get('birth_date')).strftime('%d.%m.%Y') if pd.notna(row.get('birth_date')) else '—'
+                            st.markdown(f"**Дата рождения:** {bd}")
+                            st.markdown(f"**Игровой номер:** {int(row['jersey_number']) if pd.notna(row.get('jersey_number')) else '—'}")
+                            pos_name = "—"
+                            if pd.notna(row.get("position_id")):
+                                pos_match = df_positions[df_positions["id"] == row["position_id"]]
+                                if not pos_match.empty:
+                                    pos_name = pos_match.iloc[0]["name"]
+                            st.markdown(f"**Амплуа:** {pos_name}")
+                        with c2:
+                            bt = row.get('blood_type')
+                            rh = row.get('rh_factor')
+                            blood_str = f"{bt} {rh}" if pd.notna(bt) and pd.notna(rh) else "—"
+                            st.markdown(f"**Группа крови:** {blood_str}")
+                            st.markdown(f"**Год начала:** {int(row['handball_start_year']) if pd.notna(row.get('handball_start_year')) else '—'}")
+                            st.markdown(f"**Телефон:** {row.get('phone') or '—'}")
+                        with c3:
+                            st.markdown(f"**Аллергии:** {row.get('allergies') or '—'}")
+                            st.markdown(f"**Экстренный контакт:** {row.get('emergency_contact') or '—'} {row.get('emergency_phone') or ''}")
+                            st.markdown(f"**Заметки:** {row.get('medical_notes') or '—'}")
 
-                                        # Ссылка на файл
-                                        if url:
-                                            st.markdown(f"[📥 Открыть/Скачать PDF]({url})", unsafe_allow_html=True)
-                                        else:
-                                            st.warning("Файл не найден в хранилище.")
+                    # --- РЕДАКТИРОВАНИЕ ПРОФИЛЯ ---
+                    with st.expander("✏️ Редактировать профиль спортсменки"):
+                        with st.form("edit_athlete_form"):
+                            c_e1, c_e2, c_e3 = st.columns(3)
+                            with c_e1:
+                                new_name = st.text_input("ФИО", value=row.get("full_name", ""))
+                                new_bd = st.date_input("Дата рождения", value=pd.to_datetime(row.get("birth_date")).date() if pd.notna(row.get("birth_date")) else date.today())
+                                new_jersey = st.number_input("Игровой номер", min_value=0, max_value=999, value=int(row.get("jersey_number")) if pd.notna(row.get("jersey_number")) else 0)
+                            with c_e2:
+                                pos_opts = {r['name']: r['id'] for _, r in df_positions.iterrows()}
+                                cur_pos_name = "— не выбрано —"
+                                if pd.notna(row.get("position_id")):
+                                    for name, pid in pos_opts.items():
+                                        if pid == row["position_id"]:
+                                            cur_pos_name = name
+                                            break
+                                new_pos = st.selectbox("Амплуа", ["— не выбрано —"] + list(pos_opts.keys()), index=list(pos_opts.keys()).index(cur_pos_name) + 1 if cur_pos_name in pos_opts else 0)
+                                new_blood = st.text_input("Группа крови", value=row.get("blood_type", "") or "")
+                                new_rh = st.selectbox("Резус-фактор", ["— не указан —", "+", "−"], index=0 if pd.isna(row.get("rh_factor")) else (1 if row.get("rh_factor") == "+" else 2))
+                                new_phone = st.text_input("Телефон", value=row.get("phone", "") or "")
+                            with c_e3:
+                                new_allergies = st.text_area("Аллергии", value=row.get("allergies", "") or "", height=68)
+                                new_notes = st.text_area("Заметки врача", value=row.get("medical_notes", "") or "", height=68)
+                            
+                            # Две кнопки в один ряд
+                            col_save, col_archive = st.columns([1, 1])
+                            
+                            with col_save:
+                                if st.form_submit_button("💾 Сохранить изменения", type="primary"):
+                                    try:
+                                        supabase.table("athletes").update({
+                                            "full_name": new_name.strip(),
+                                            "birth_date": new_bd.isoformat(),
+                                            "jersey_number": int(new_jersey) if new_jersey > 0 else None,
+                                            "position_id": pos_opts[new_pos] if new_pos != "— не выбрано —" else None,
+                                            "blood_type": new_blood.strip() or None,
+                                            "rh_factor": new_rh if new_rh != "— не указан —" else None,
+                                            "phone": new_phone.strip() or None,
+                                            "allergies": new_allergies.strip() or None,
+                                            "medical_notes": new_notes.strip() or None
+                                        }).eq("id", selected_aid).execute()
+                                        st.success("✅ Профиль обновлен!")
+                                        st.cache_data.clear()
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка: {e}")
+                                        
+                            with col_archive:
+                                # Кнопка архивации (удаления из списка)
+                                if st.form_submit_button("🗑️ Удалить из команды (Архив)", type="secondary"):
+                                    try:
+                                        supabase.table("athletes").update({"is_active": False}).eq("id", selected_aid).execute()
+                                        st.success(f"✅ {row.get('full_name')} переведена в архив!")
+                                        st.cache_data.clear()
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка архивации: {e}")
 
-                                        # Кнопка удаления
-                                        if st.button("🗑️ Удалить документ", key=f"del_doc_{doc['id']}"):
+                    # --- ПОДВКЛАДКИ КАРТОЧКИ ---                
+                    st.divider()
+
+                    # --- ПОДВКЛАДКИ КАРТОЧКИ ---
+                    c_tabs = st.tabs([
+                        "📊 Мониторинг", "🩺 Приёмы", "💊 Медикаменты", "🔬 Обследования", 
+                        "🏥 Осмотры", "📏 Антропометрия", "🩹 Травмы"                    
+                    ])
+                    (c_mon, c_visits, c_meds, c_labs, c_exams, c_anthro, c_inj) = c_tabs
+
+                    # 1. МОНИТОРИНГ
+                    with c_mon:
+                        st.subheader("📈 Динамика за последние 30 дней")
+                        my_logs = df_logs[df_logs["athlete_id"] == selected_aid] if not df_logs.empty else pd.DataFrame()
+                        
+                        if my_logs.empty:
+                            st.info("Нет данных за 30 дней.")
+                        else:
+                            dfc = my_logs[["log_date", "morning_hr", "ortho_hr_after", "sleep_hours", "appetite_score"]].sort_values("log_date").set_index("log_date")
+                            st.markdown("**Пульс (лежа / стоя)**")
+                            st.line_chart(dfc[["morning_hr", "ortho_hr_after"]], use_container_width=True)
+                            st.markdown("**Сон и Аппетит (от 1 до 5)**")
+                            st.bar_chart(dfc[["sleep_hours", "appetite_score"]], use_container_width=True)
+
+                    # 2. ПРИЁМЫ
+                    with c_visits:
+                        st.subheader("🩺 Журнал приёмов")
+                        my_v = df_visits[df_visits["athlete_id"] == selected_aid] if not df_visits.empty else pd.DataFrame()
+                        
+                        if my_v.empty:
+                            st.info("Приёмов нет.")
+                        else:
+                            # --- ТАБЛИЦА ---
+                            # Берем колонки, которые есть, и переименовываем
+                            d = my_v[["visit_date", "complaints", "diagnosis", "prescriptions", "recommendations"]].copy()
+                            d = d.rename(columns={"visit_date": "Дата", "complaints": "Жалобы", "diagnosis": "Диагноз", "prescriptions": "Назначения", "recommendations": "Рекомендации"})
+                            d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
+                            
+                            # Если диагноз пустой (None), заменяем на текст из diagnosis_text
+                            for idx, r in my_v.iterrows():
+                                if pd.isna(r['diagnosis']) or r['diagnosis'] == "":
+                                    if pd.notna(r.get('diagnosis_text')) and r.get('diagnosis_text') != "":
+                                        # Находим в DataFrame и обновляем
+                                        d.loc[idx, "Диагноз"] = r['diagnosis_text']
+                                        
+                            d = d.fillna("—")
+                            st.dataframe(d, use_container_width=True, hide_index=True)
+
+                            # --- РЕДАКТИРОВАНИЕ ---
+                            st.divider()
+                            st.markdown("### ✏️ Редактировать приём")
+                            
+                            visit_options = {"— не выбрано —": None}
+                            for _, r in my_v.iterrows():
+                                label = f"{pd.to_datetime(r['visit_date']).strftime('%d.%m.%Y')} — {r['complaints'][:30] if pd.notna(r['complaints']) else '—'}..."
+                                visit_options[label] = r['id']
+                                
+                            selected_visit_label = st.selectbox("Выберите приём для изменения", list(visit_options.keys()), key="edit_visit_select")
+                            selected_visit_id = visit_options[selected_visit_label]
+                            
+                            if selected_visit_id:
+                                cur_v = my_v[my_v["id"] == selected_visit_id].iloc[0]
+                                
+                                # Получаем текущие привязанные МКБ для этого приёма
+                                current_mkb = get_visit_diagnosis_labels(selected_visit_id)
+                                
+                                with st.form("edit_visit_form"):
+                                    e_c1, e_c2 = st.columns(2)
+                                    with e_c1:
+                                        e_date = st.date_input("Дата", value=pd.to_datetime(cur_v["visit_date"]).date())
+                                        e_complaints = st.text_area("Жалобы", value=cur_v.get("complaints") or "")
+                                    with e_c2:
+                                        e_prescriptions = st.text_input("Назначения", value=cur_v.get("prescriptions") or "")
+                                    
+                                    # ДОБАВИЛИ ВЫБОР МКБ
+                                    selected_diag_ids = render_diagnosis_multiselect(
+                                        label="Диагнозы (МКБ)", 
+                                        default_labels=current_mkb,
+                                        key_suffix=f"edit_visit_{selected_visit_id}"
+                                    )
+                                    e_diagnosis_text = st.text_input("Диагноз (текстом)", value=cur_v.get("diagnosis_text") or "")
+                                    
+                                    e_recs = st.text_area("Рекомендации", value=cur_v.get("recommendations") or "")
+                                    
+                                    col_save, col_del = st.columns([1, 1])
+                                    with col_save:
+                                        if st.form_submit_button("💾 Сохранить", type="primary"):
                                             try:
-                                                supabase.storage.from_("medical_documents").remove([doc["file_path"]])
-                                                supabase.table("documents").delete().eq("id", doc["id"]).execute()
-                                                st.success("Документ удален!")
+                                                # 1. Обновляем сам приём
+                                                supabase.table("doctor_visits").update({
+                                                    "visit_date": e_date.isoformat(),
+                                                    "complaints": e_complaints.strip() or None,
+                                                    "diagnosis_text": e_diagnosis_text.strip() or None,
+                                                    "prescriptions": e_prescriptions.strip() or None,
+                                                    "recommendations": e_recs.strip() or None,
+                                                }).eq("id", selected_visit_id).execute()
+                                                
+                                                # 2. Удаляем старые МКБ и записываем новые
+                                                supabase.table("visit_diagnoses").delete().eq("visit_id", selected_visit_id).execute()
+                                                for did in selected_diag_ids:
+                                                    supabase.table("visit_diagnoses").insert({
+                                                        "visit_id": selected_visit_id,
+                                                        "diagnosis_id": did
+                                                    }).execute()
+                                                    
+                                                st.success("✅ Приём обновлен!")
                                                 st.cache_data.clear()
                                                 st.rerun()
                                             except Exception as e:
                                                 st.error(f"Ошибка: {e}")
-                                st.divider()
-
-                        # Форма загрузки НОВОГО документа
-                        with st.expander("➕ Загрузить новый PDF-файл"):
-                            with st.form("new_doc_form", clear_on_submit=True):
-                                d_c1, d_c2 = st.columns(2)
-                                with d_c1:
-                                    d_date = st.date_input("Дата обследования", value=date.today())
-                                    d_cat = st.selectbox("Категория", categories)
-                                    d_type = st.text_input("Наименование (ОАК, МРТ, ЭКГ...)")
-                                with d_c2:
-                                    d_comment = st.text_area("Комментарий")
-                                    uploaded_file = st.file_uploader("Выберите PDF-файл", type=["pdf"])
-                                
-                                if st.form_submit_button("💾 Загрузить", type="primary"):
-                                    if not uploaded_file:
-                                        st.error("Выберите файл.")
-                                    else:
-                                        try:
-                                            file_name = uploaded_file.name
-                                            file_path = f"{selected_aid}/{file_name}"
-                                            
-                                            # Загружаем в Storage
-                                            supabase.storage.from_("medical_documents").upload(
-                                                path=file_path,
-                                                file=uploaded_file.getvalue(),
-                                                file_options={"content-type": "application/pdf"}
-                                            )
-                                            
-                                            # Сохраняем в БД
-                                            supabase.table("documents").insert({
-                                                "athlete_id": selected_aid,
-                                                "upload_date": d_date.isoformat(),
-                                                "document_type": d_type if d_type else "Прочее", # Должно совпадать с CHECK
-                                                "category": d_cat,
-                                                "file_path": file_path,
-                                                "file_name": file_name,
-                                                "comment": d_comment.strip() or None
-                                            }).execute()
-                                            
-                                            st.success("✅ Документ загружен!")
+                                                
+                                    with col_del:
+                                        if st.form_submit_button("🗑️ Удалить приём", type="secondary"):
+                                            supabase.table("doctor_visits").delete().eq("id", selected_visit_id).execute()
+                                            st.success("✅ Приём удален!")
                                             st.cache_data.clear()
                                             st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Ошибка загрузки: {e}")
 
-                # 4. ТРАВМЫ
-                with c_inj:
-                    st.subheader("🩹 Травмы и заболевания")
-                    my_i = df_injuries_all[df_injuries_all["athlete_id"] == selected_aid] if not df_injuries_all.empty else pd.DataFrame()
-                    
-                    if my_i.empty:
-                        st.info("Травм нет.")
-                    else:
-                        # 1. Таблица
-                        d = my_i[["incident_date", "diagnosis", "body_part", "side", "severity", "days_lost"]].copy()
-                        d = d.rename(columns={
-                            "incident_date": "Дата", "diagnosis": "Диагноз", 
-                            "body_part": "Часть тела", "side": "Сторона", 
-                            "severity": "Тяжесть", "days_lost": "Пропущено"
-                        })
-                        d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
-                        d = d.fillna("—")
-                        st.dataframe(d, use_container_width=True, hide_index=True)
-
-                        # 2. Редактирование
-                        st.divider()
-                        st.markdown("### ✏️ Редактировать травму")
-                        
-                        inj_options = {"— не выбрано —": None}
-                        for _, r in my_i.iterrows():
-                            label = f"{pd.to_datetime(r['incident_date']).strftime('%d.%m.%Y')} — {r['body_part'] or '—'} ({r['severity'] or '—'})"
-                            inj_options[label] = r['id']
-                            
-                        selected_inj_label = st.selectbox("Выберите травму для изменения", list(inj_options.keys()), key="edit_inj_select")
-                        selected_inj_id = inj_options[selected_inj_label]
-                        
-                        if selected_inj_id:
-                            cur_i = my_i[my_i["id"] == selected_inj_id].iloc[0]
-                            
-                            # Получаем текущие МКБ
-                            current_mkb = get_injury_diagnosis_labels(selected_inj_id)
-                            
-                            with st.form("edit_inj_form"):
-                                e_c1, e_c2 = st.columns(2)
-                                with e_c1:
-                                    e_date = st.date_input("Дата", value=pd.to_datetime(cur_i["incident_date"]).date())
-                                    
-                                    # Выбор МКБ
-                                    selected_diag_ids = render_diagnosis_multiselect(
-                                        label="Диагнозы (МКБ)", 
-                                        default_labels=current_mkb,
-                                        key_suffix=f"edit_inj_{selected_inj_id}"
-                                    )
-                                    
-                                    # Часть тела
-                                    b_opts = {row['name']: row['id'] for _, row in df_body_parts.iterrows()}
-                                    cur_b_name = "— не указана —"
-                                    if pd.notna(cur_i.get("body_part_id")):
-                                        for name, bid in b_opts.items():
-                                            if bid == cur_i["body_part_id"]:
-                                                cur_b_name = name
-                                                break
-                                    e_body = st.selectbox("Часть тела", ["— не указана —"] + list(b_opts.keys()), index=list(b_opts.keys()).index(cur_b_name) + 1 if cur_b_name in b_opts else 0)
-                                with e_c2:
-                                    side_opts = ["Не применимо", "Правая", "Левая"]
-                                    e_side = st.selectbox("Сторона", side_opts, index=side_opts.index(cur_i["side"]) if cur_i["side"] in side_opts else 0)
-                                    sev_opts = ["Легкая", "Средняя", "Тяжелая"]
-                                    e_sev = st.selectbox("Тяжесть", sev_opts, index=sev_opts.index(cur_i["severity"]) if cur_i["severity"] in sev_opts else 0)
-                                
-                                e_mech = st.selectbox("Механизм", ["Не уточнено", "Контакт с соперником", "Падение", "Резкое движение без контакта", "Хроническая перегрузка"], index=0)
-                                e_treat = st.text_area("Лечение", value=cur_i.get("treatment_description") or "")
-                                e_days = st.number_input("Пропущено дней", value=int(cur_i.get("days_lost") or 0), min_value=0)
-                                
-                                col_save, col_del = st.columns([1, 1])
-                                with col_save:
-                                    if st.form_submit_button("💾 Сохранить", type="primary"):
+                        # --- ДОБАВЛЕНИЕ ПРИЁМА ---
+                        with st.expander("➕ Добавить новый приём"):
+                            # Отдельный блок для добавления нового МКБ (ДО формы!)
+                            with st.expander("🆕 Нет нужного кода МКБ? Добавить сюда"):
+                                nm1, nm2 = st.columns(2)
+                                with nm1:
+                                    n_code = st.text_input("Код МКБ", key="new_mkb_code_visit")
+                                    n_name = st.text_input("Название", key="new_mkb_name_visit")
+                                with nm2:
+                                    n_class = st.text_input("Класс (буква)", key="new_mkb_class_visit")
+                                    n_class_name = st.text_input("Название класса", key="new_mkb_classname_visit")
+                                if st.button("💾 Сохранить МКБ", key="btn_save_mkb_visit"):
+                                    if n_code.strip() and n_name.strip():
                                         try:
-                                            supabase.table("injuries_and_illnesses").update({
-                                                "incident_date": e_date.isoformat(),
-                                                "body_part_id": b_opts[e_body] if e_body != "— не указана —" else None,
-                                                "side": e_side, "severity": e_sev, "mechanism": e_mech,
-                                                "treatment_description": e_treat.strip() or None,
-                                                "days_lost": e_days
-                                            }).eq("id", selected_inj_id).execute()
-                                            
-                                            # Обновляем МКБ
-                                            supabase.table("injury_diagnoses").delete().eq("injury_id", selected_inj_id).execute()
-                                            for did in selected_diag_ids:
-                                                supabase.table("injury_diagnoses").insert({
-                                                    "injury_id": selected_inj_id, "diagnosis_id": did
-                                                }).execute()
-                                                
-                                            st.success("✅ Травма обновлена!")
+                                            supabase.table("dict_diagnoses").insert({
+                                                "mkb_code": n_code.strip(), "name": n_name.strip(),
+                                                "mkb_class": n_class.strip(), "mkb_class_name": n_class_name.strip()
+                                            }).execute()
+                                            st.success("МКБ добавлен! Обновите страницу.")
                                             st.cache_data.clear()
                                             st.rerun()
                                         except Exception as e:
                                             st.error(f"Ошибка: {e}")
-                                with col_del:
-                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                        supabase.table("injuries_and_illnesses").delete().eq("id", selected_inj_id).execute()
-                                        st.success("✅ Травма удалена!")
+
+                            with st.form("new_visit_form"):
+                                n_date = st.date_input("Дата приёма", value=date.today())
+                                n_complaints = st.text_area("Жалобы")
+                                
+                                selected_diag_ids = render_diagnosis_multiselect(
+                                    label="Диагнозы (МКБ)", 
+                                    key_suffix=f"new_visit_{selected_aid}"
+                                )
+                                n_diagnosis_text = st.text_input("Диагноз (текстом, если нет в МКБ)")
+                                n_prescriptions = st.text_input("Назначения")
+                                n_recs = st.text_area("Рекомендации")
+                                
+                                if st.form_submit_button("💾 Сохранить новый приём", type="primary"):
+                                    try:
+                                        resp = supabase.table("doctor_visits").insert({
+                                            "athlete_id": selected_aid,
+                                            "visit_date": n_date.isoformat(),
+                                            "complaints": n_complaints.strip() or None,
+                                            "diagnosis_text": n_diagnosis_text.strip() or None,
+                                            "prescriptions": n_prescriptions.strip() or None,
+                                            "recommendations": n_recs.strip() or None,
+                                        }).execute()
+                                        
+                                        if resp.data and selected_diag_ids:
+                                            new_vid = resp.data[0]["id"]
+                                            for did in selected_diag_ids:
+                                                supabase.table("visit_diagnoses").insert({
+                                                    "visit_id": new_vid, "diagnosis_id": did
+                                                }).execute()
+                                                
+                                        st.success("✅ Новый приём сохранен!")
                                         st.cache_data.clear()
                                         st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка: {e}")
 
-                    # 3. Добавление
-                    with st.expander("➕ Добавить травму"):
-                        with st.form("new_inj_form"):
-                            n_c1, n_c2 = st.columns(2)
-                            with n_c1:
-                                n_date = st.date_input("Дата травмы", value=date.today())
-                                n_diag_ids = render_diagnosis_multiselect(label="Диагнозы (МКБ)", key_suffix=f"new_inj_{selected_aid}")
+                    # 3. ОБСЛЕДОВАНИЯ
+                    with c_labs:
+                        st.subheader("🔬 Медицинские обследования")
+                        
+                        # Создаем две подвкладки: Цифры и Документы
+                        lab_subtab1, lab_subtab2 = st.tabs(["📊 Лабораторные данные (Цифры)", "📄 Документы и сканы (PDF)"])
+
+                        # ==========================================
+                        # ПОДВКЛАДКА 1: ЛАБОРАТОРНЫЕ ДАННЫЕ
+                        # ==========================================
+                        with lab_subtab1:
+                            my_l = df_lab[df_lab["athlete_id"] == selected_aid] if not df_lab.empty else pd.DataFrame()
+                            
+                            if my_l.empty:
+                                st.info("Анализов нет.")
+                            else:
+                                # Группировка по датам
+                                my_l["date_obj"] = pd.to_datetime(my_l["measurement_date"]).dt.date
+                                unique_dates = sorted(my_l["date_obj"].unique(), reverse=True)
                                 
-                                # Часть тела
-                                b_opts = {row['name']: row['id'] for _, row in df_body_parts.iterrows()}
-                                n_body = st.selectbox("Часть тела", ["— не указана —"] + list(b_opts.keys()))
-                            with n_c2:
-                                n_side = st.selectbox("Сторона", ["Не применимо", "Правая", "Левая"])
-                                n_sev = st.selectbox("Тяжесть", ["Легкая", "Средняя", "Тяжелая"])
-                                n_mech = st.selectbox("Механизм", ["Не уточнено", "Контакт с соперником", "Падение", "Резкое движение без контакта", "Хроническая перегрузка"])
-                            
-                            n_treat = st.text_area("Лечение")
-                            n_days = st.number_input("Пропущено дней", value=0, min_value=0)
-                            
-                            if st.form_submit_button("💾 Сохранить травму", type="primary"):
-                                try:
-                                    resp = supabase.table("injuries_and_illnesses").insert({
-                                        "athlete_id": selected_aid,
-                                        "incident_date": n_date.isoformat(),
-                                        "body_part_id": b_opts[n_body] if n_body != "— не указана —" else None,
-                                        "side": n_side, "severity": n_sev, "mechanism": n_mech,
-                                        "treatment_description": n_treat.strip() or None,
-                                        "days_lost": n_days
-                                    }).execute()
+                                for d_date in unique_dates:
+                                    date_str = d_date.strftime('%d.%m.%Y')
+                                    daily_results = my_l[my_l["date_obj"] == d_date]
                                     
-                                    if resp.data and n_diag_ids:
-                                        new_iid = resp.data[0]["id"]
-                                        for did in n_diag_ids:
-                                            supabase.table("injury_diagnoses").insert({
-                                                "injury_id": new_iid, "diagnosis_id": did
-                                            }).execute()
+                                    with st.expander(f"📅 Анализы от {date_str} ({len(daily_results)} показателей)"):
+                                        # Таблица с подсветкой
+                                        d_show = daily_results[["biomarker_name", "value", "unit", "reference_min", "reference_max"]].copy()
+                                        d_show = d_show.rename(columns={"biomarker_name": "Показатель", "value": "Значение", "unit": "Ед.", "reference_min": "Мин.норма", "reference_max": "Макс.норма"})
+                                        
+                                        # Форматируем числа (убираем лишние нули) и применяем подсветку
+                                        styled_df = d_show.style \
+                                            .format({
+                                                "Значение": "{:g}", 
+                                                "Мин.норма": "{:g}", 
+                                                "Макс.норма": "{:g}"
+                                            }, na_rep="—") \
+                                            .apply(highlight_lab_results, axis=1)
                                             
-                                    st.success("✅ Травма сохранена!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
+                                        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+                                        
+                                        # Редактирование
+                                        st.markdown("**✏️ Редактировать показатель**")
+                                        edit_options = {f"{row['biomarker_name']} ({row['value']} {row['unit']})": row['id'] for _, row in daily_results.iterrows()}
+                                        selected_lab_label = st.selectbox("Выберите показатель для изменения", ["— не выбрано —"] + list(edit_options.keys()), key=f"edit_lab_select_{d_date}")
+                                        
+                                        if selected_lab_label and selected_lab_label != "— не выбрано —":
+                                            selected_lab_id = edit_options[selected_lab_label]
+                                            cur_l = daily_results[daily_results["id"] == selected_lab_id].iloc[0]
+                                            
+                                            with st.form(f"edit_lab_form_{d_date}"):
+                                                lc1, lc2 = st.columns(2)
+                                                with lc1:
+                                                    e_value = st.number_input("Значение", value=float(cur_l["value"]), step=0.1)
+                                                with lc2:
+                                                    e_notes = st.text_input("Примечание", value=cur_l.get("notes") or "")
+                                                    
+                                                col_save, col_del = st.columns([1, 1])
+                                                with col_save:
+                                                    if st.form_submit_button("💾 Сохранить", type="primary"):
+                                                        supabase.table("lab_results").update({
+                                                            "value": e_value,
+                                                            "notes": e_notes.strip() or None
+                                                        }).eq("id", selected_lab_id).execute()
+                                                        st.success("✅ Анализ обновлен!")
+                                                        st.cache_data.clear()
+                                                        st.rerun()
+                                                with col_del:
+                                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                                        supabase.table("lab_results").delete().eq("id", selected_lab_id).execute()
+                                                        st.success("✅ Анализ удален!")
+                                                        st.cache_data.clear()
+                                                        st.rerun()
 
-                # 5. ОСМОТРЫ
-                with c_exams:
-                    st.subheader("🏥 Медицинские осмотры")
-                    my_e = df_all_exams[df_all_exams["athlete_id"].astype(str) == str(selected_aid)] if not df_all_exams.empty else pd.DataFrame()
-                    
-                    if my_e.empty:
-                        st.info("Осмотров нет.")
-                    else:
-                        # 1. Таблица
-                        d = my_e[["examination_date", "exam_name", "is_approved", "restrictions", "next_exam_date"]].copy()
-                        d = d.rename(columns={
-                            "examination_date": "Дата", "exam_name": "Тип осмотра", 
-                            "is_approved": "Допуск", "restrictions": "Ограничения", 
-                            "next_exam_date": "Следующий"
-                        })
-                        d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
-                        d["Следующий"] = pd.to_datetime(d["Следующий"]).dt.strftime('%d.%m.%Y')
-                        
-                        def format_approval(row):
-                            if row["Допуск"] is True:
-                                return "✅ Допущен" if not row["Ограничения"] else "⚠️ С ограничениями"
-                            return "❌ Не допущен"
-                        
-                        d["Допуск"] = d.apply(format_approval, axis=1)
-                        d = d.fillna("—")
-                        st.dataframe(d, use_container_width=True, hide_index=True)
-
-                        # 2. Редактирование
-                        st.divider()
-                        st.markdown("### ✏️ Редактировать осмотр")
-                        
-                        exam_options = {"— не выбрано —": None}
-                        for _, r in my_e.iterrows():
-                            label = f"{pd.to_datetime(r['examination_date']).strftime('%d.%m.%Y')} — {r['exam_name']}"
-                            exam_options[label] = r['id']
-                            
-                        selected_exam_label = st.selectbox("Выберите осмотр", list(exam_options.keys()), key="edit_exam_select")
-                        selected_exam_id = exam_options[selected_exam_label]
-                        
-                        if selected_exam_id:
-                            cur_e = my_e[my_e["id"] == selected_exam_id].iloc[0]
-                            
-                            with st.form("edit_exam_form"):
-                                e_c1, e_c2 = st.columns(2)
-                                with e_c1:
-                                    e_date = st.date_input("Дата осмотра", value=pd.to_datetime(cur_e["examination_date"]).date())
-                                    t_opts = {row['name']: row['id'] for _, row in df_exam_templates.iterrows()}
-                                    cur_t_name = "— не выбрано —"
-                                    for name, tid in t_opts.items():
-                                        if tid == cur_e["exam_template_id"]:
-                                            cur_t_name = name
-                                            break
-                                    e_type = st.selectbox("Тип осмотра", list(t_opts.keys()), index=list(t_opts.keys()).index(cur_t_name) if cur_t_name in t_opts else 0)
-                                with e_c2:
-                                    e_next = st.date_input("Следующий осмотр", value=pd.to_datetime(cur_e["next_exam_date"]).date() if pd.notna(cur_e.get("next_exam_date")) else None)
-                                    approval_opts = ["Допущен", "Допущен с ограничениями", "Не допущен"]
-                                    cur_status = "Допущен" if cur_e.get("is_approved") is True and not cur_e.get("restrictions") else ("Допущен с ограничениями" if cur_e.get("is_approved") is True else "Не допущен")
-                                    e_status = st.selectbox("Статус", approval_opts, index=approval_opts.index(cur_status))
-                                
-                                e_result = st.text_area("Заключение", value=cur_e.get("result_text") or "")
-                                e_restrict = st.text_input("Ограничения (если есть)", value=cur_e.get("restrictions") or "")
-                                
-                                # ЗАГРУЗКА PDF
-                                st.markdown("**Прикрепить скан (PDF)**")
-                                uploaded_pdf = st.file_uploader("Загрузить новый файл", type=["pdf"], key="edit_exam_pdf")
-                                
-                                col_save, col_del = st.columns([1, 1])
-                                with col_save:
-                                    if st.form_submit_button("💾 Сохранить", type="primary"):
+                            # Форма добавления новых цифровых данных
+                            with st.expander("➕ Добавить лабораторный показатель"):
+                                with st.form("new_lab_form"):
+                                    l_c1, l_c2 = st.columns(2)
+                                    with l_c1:
+                                        l_date = st.date_input("Дата анализа", value=date.today())
+                                        biomarkers_dict = {row['name']: row['id'] for _, row in df_biomarkers.iterrows()}
+                                        l_biomarker = st.selectbox("Показатель", list(biomarkers_dict.keys()))
+                                    with l_c2:
+                                        l_value = st.number_input("Значение", value=0.0, step=0.1)
+                                        l_notes = st.text_input("Примечание")
+                                    
+                                    if st.form_submit_button("💾 Сохранить анализ", type="primary"):
                                         try:
-                                            is_appr = e_status in ["Допущен", "Допущен с ограничениями"]
-                                            restrict_text = e_restrict.strip() if e_status == "Допущен с ограничениями" else None
+                                            supabase.table("lab_results").insert({
+                                                "athlete_id": selected_aid,
+                                                "biomarker_id": biomarkers_dict[l_biomarker],
+                                                "measurement_date": l_date.isoformat(),
+                                                "value": l_value,
+                                                "notes": l_notes.strip() or None
+                                            }).execute()
+                                            st.success("✅ Анализ сохранен!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+
+                        # ==========================================
+                        # ПОДВКЛАДКА 2: ДОКУМЕНТЫ (PDF)
+                        # ==========================================
+                        with lab_subtab2:
+                            my_docs = load_athlete_documents(selected_aid)
+                            
+                            # Берем категории из справочника в базе
+                            categories = df_exam_categories
+                            
+                            # --- УПРАВЛЕНИЕ КАТЕГОРИЯМИ ---
+                            with st.expander("⚙️ Управление категориями обследований"):
+                                new_cat_name = st.text_input("Новая категория", placeholder="Например: Мануальное тестирование")
+                                if st.button("➕ Добавить категорию"):
+                                    if new_cat_name.strip():
+                                        try:
+                                            supabase.table("dict_exam_categories").insert({"name": new_cat_name.strip()}).execute()
+                                            st.success("Категория добавлена!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка (возможно, категория уже существует): {e}")
+                            
+                            doc_categories = {}
+                            for cat in categories:
+                                if not my_docs.empty:
+                                    if "category" in my_docs.columns:
+                                        my_docs["category"] = my_docs["category"].fillna("Прочее")
+                                        docs_in_cat = my_docs[my_docs["category"] == cat]
+                                    else:
+                                        docs_in_cat = pd.DataFrame()
+                                else:
+                                    docs_in_cat = pd.DataFrame()
+                                    
+                                if not docs_in_cat.empty:
+                                    doc_categories[cat] = docs_in_cat
+                            else:
+                                for cat_name, docs_df in doc_categories.items():
+                                    st.markdown(f"### 📁 {cat_name}")
+                                    for _, doc in docs_df.iterrows():
+                                        url = get_public_file_url(doc["file_path"])
+                                        
+                                        with st.expander(f"📄 {doc['file_name']} (от {pd.to_datetime(doc['upload_date']).strftime('%d.%m.%Y')})"):
+                                            st.markdown(f"**Тип:** {doc.get('document_type', '—')}")
+                                            if pd.notna(doc.get("comment")):
+                                                st.markdown(f"**Комментарий:** {doc['comment']}")
                                             
-                                            # Если загрузили файл — сохраняем его
-                                            doc_id = cur_e.get("document_id")
-                                            if uploaded_pdf:
-                                                file_name = uploaded_pdf.name
+                                            # --- ДОБАВИЛИ РЕДАКТИРОВАНИЕ МЕТАДАННЫХ ---
+                                            with st.form(f"edit_doc_meta_{doc['id']}"):
+                                                ec1, ec2 = st.columns(2)
+                                                with ec1:
+                                                    new_cat = st.selectbox("Категория", categories, index=categories.index(doc["category"]) if doc["category"] in categories else 3)
+                                                    new_date = st.date_input("Дата", value=pd.to_datetime(doc["upload_date"]).date())
+                                                with ec2:
+                                                    new_comment = st.text_input("Комментарий", value=doc.get("comment") or "")
+                                                
+                                                if st.form_submit_button("💾 Обновить данные"):
+                                                    supabase.table("documents").update({
+                                                        "category": new_cat,
+                                                        "upload_date": new_date.isoformat(),
+                                                        "comment": new_comment.strip() or None
+                                                    }).eq("id", doc["id"]).execute()
+                                                    st.success("✅ Данные обновлены!")
+                                                    st.cache_data.clear()
+                                                    st.rerun()
+
+                                            # Ссылка на файл
+                                            if url:
+                                                st.markdown(f"[📥 Открыть/Скачать PDF]({url})", unsafe_allow_html=True)
+                                            else:
+                                                st.warning("Файл не найден в хранилище.")
+
+                                            # Кнопка удаления
+                                            if st.button("🗑️ Удалить документ", key=f"del_doc_{doc['id']}"):
+                                                try:
+                                                    supabase.storage.from_("medical_documents").remove([doc["file_path"]])
+                                                    supabase.table("documents").delete().eq("id", doc["id"]).execute()
+                                                    st.success("Документ удален!")
+                                                    st.cache_data.clear()
+                                                    st.rerun()
+                                                except Exception as e:
+                                                    st.error(f"Ошибка: {e}")
+                                    st.divider()
+
+                            # Форма загрузки НОВОГО документа
+                            with st.expander("➕ Загрузить новый PDF-файл"):
+                                with st.form("new_doc_form", clear_on_submit=True):
+                                    d_c1, d_c2 = st.columns(2)
+                                    with d_c1:
+                                        d_date = st.date_input("Дата обследования", value=date.today())
+                                        d_cat = st.selectbox("Категория", categories)
+                                        d_type = st.text_input("Наименование (ОАК, МРТ, ЭКГ...)")
+                                    with d_c2:
+                                        d_comment = st.text_area("Комментарий")
+                                        uploaded_file = st.file_uploader("Выберите PDF-файл", type=["pdf"])
+                                    
+                                    if st.form_submit_button("💾 Загрузить", type="primary"):
+                                        if not uploaded_file:
+                                            st.error("Выберите файл.")
+                                        else:
+                                            try:
+                                                file_name = uploaded_file.name
                                                 file_path = f"{selected_aid}/{file_name}"
                                                 
                                                 # Загружаем в Storage
                                                 supabase.storage.from_("medical_documents").upload(
                                                     path=file_path,
-                                                    file=uploaded_pdf.getvalue(),
+                                                    file=uploaded_file.getvalue(),
                                                     file_options={"content-type": "application/pdf"}
                                                 )
-                                                # Создаем запись в documents
-                                                resp = supabase.table("documents").insert({
+                                                
+                                                # Сохраняем в БД
+                                                supabase.table("documents").insert({
                                                     "athlete_id": selected_aid,
-                                                    "upload_date": e_date.isoformat(),
-                                                    "document_type": "Заключение врача",
-                                                    "category": "Прочее",
+                                                    "upload_date": d_date.isoformat(),
+                                                    "document_type": d_type if d_type else "Прочее", # Должно совпадать с CHECK
+                                                    "category": d_cat,
                                                     "file_path": file_path,
                                                     "file_name": file_name,
-                                                    "comment": "Скан к осмотру"
+                                                    "comment": d_comment.strip() or None
                                                 }).execute()
-                                                if resp.data:
-                                                    doc_id = resp.data[0]["id"]
-                                            
-                                            # Обновляем осмотр
-                                            supabase.table("examinations").update({
-                                                "examination_date": e_date.isoformat(),
-                                                "exam_template_id": t_opts[e_type],
-                                                "next_exam_date": e_next.isoformat() if e_next else None,
-                                                "is_approved": is_appr,
-                                                "restrictions": restrict_text,
-                                                "result_text": e_result.strip() or None,
-                                                "document_id": doc_id
-                                            }).eq("id", selected_exam_id).execute()
-                                            
-                                            st.success("✅ Осмотр обновлен!")
-                                            st.cache_data.clear()
-                                            st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Ошибка: {e}")
-                                with col_del:
-                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                        supabase.table("examinations").delete().eq("id", selected_exam_id).execute()
-                                        st.success("✅ Осмотр удален!")
-                                        st.cache_data.clear()
-                                        st.rerun()
+                                                
+                                                st.success("✅ Документ загружен!")
+                                                st.cache_data.clear()
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"Ошибка загрузки: {e}")
 
-                    # 3. Добавление
-                    with st.expander("➕ Добавить новый осмотр"):
-                        with st.form("new_exam_form"):
-                            n_c1, n_c2 = st.columns(2)
-                            with n_c1:
-                                n_date = st.date_input("Дата осмотра", value=date.today())
-                                t_opts = {row['name']: row['id'] for _, row in df_exam_templates.iterrows()}
-                                n_type = st.selectbox("Тип осмотра", list(t_opts.keys()))
-                            with n_c2:
-                                n_next = st.date_input("Дата следующего осмотра", value=None)
-                                n_status = st.selectbox("Статус", ["Допущен", "Допущен с ограничениями", "Не допущен"])
+                    # 4. ТРАВМЫ
+                    with c_inj:
+                        st.subheader("🩹 Травмы и заболевания")
+                        my_i = df_injuries_all[df_injuries_all["athlete_id"] == selected_aid] if not df_injuries_all.empty else pd.DataFrame()
+                        
+                        if my_i.empty:
+                            st.info("Травм нет.")
+                        else:
+                            # 1. Таблица
+                            d = my_i[["incident_date", "diagnosis", "body_part", "side", "severity", "days_lost"]].copy()
+                            d = d.rename(columns={
+                                "incident_date": "Дата", "diagnosis": "Диагноз", 
+                                "body_part": "Часть тела", "side": "Сторона", 
+                                "severity": "Тяжесть", "days_lost": "Пропущено"
+                            })
+                            d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
+                            d = d.fillna("—")
+                            st.dataframe(d, use_container_width=True, hide_index=True)
+
+                            # 2. Редактирование
+                            st.divider()
+                            st.markdown("### ✏️ Редактировать травму")
                             
-                            n_result = st.text_area("Заключение")
-                            n_restrict = st.text_input("Ограничения (если есть)")
+                            inj_options = {"— не выбрано —": None}
+                            for _, r in my_i.iterrows():
+                                label = f"{pd.to_datetime(r['incident_date']).strftime('%d.%m.%Y')} — {r['body_part'] or '—'} ({r['severity'] or '—'})"
+                                inj_options[label] = r['id']
+                                
+                            selected_inj_label = st.selectbox("Выберите травму для изменения", list(inj_options.keys()), key="edit_inj_select")
+                            selected_inj_id = inj_options[selected_inj_label]
                             
-                            # ЗАГРУЗКА PDF
-                            st.markdown("**Прикрепить скан (PDF)**")
-                            uploaded_pdf = st.file_uploader("Загрузить новый файл", type=["pdf"], key="new_exam_pdf")
-                            
-                            if st.form_submit_button("💾 Сохранить осмотр", type="primary"):
-                                try:
-                                    is_appr = n_status in ["Допущен", "Допущен с ограничениями"]
-                                    restrict_text = n_restrict.strip() if n_status == "Допущен с ограничениями" else None
-                                    
-                                    doc_id = None
-                                    # Если загрузили файл — сначала сохраняем его
-                                    if uploaded_pdf:
-                                        file_name = uploaded_pdf.name
-                                        file_path = f"{selected_aid}/{file_name}"
+                            if selected_inj_id:
+                                cur_i = my_i[my_i["id"] == selected_inj_id].iloc[0]
+                                
+                                # Получаем текущие МКБ
+                                current_mkb = get_injury_diagnosis_labels(selected_inj_id)
+                                
+                                with st.form("edit_inj_form"):
+                                    e_c1, e_c2 = st.columns(2)
+                                    with e_c1:
+                                        e_date = st.date_input("Дата", value=pd.to_datetime(cur_i["incident_date"]).date())
                                         
-                                        supabase.storage.from_("medical_documents").upload(
-                                            path=file_path,
-                                            file=uploaded_pdf.getvalue(),
-                                            file_options={"content-type": "application/pdf"}
+                                        # Выбор МКБ
+                                        selected_diag_ids = render_diagnosis_multiselect(
+                                            label="Диагнозы (МКБ)", 
+                                            default_labels=current_mkb,
+                                            key_suffix=f"edit_inj_{selected_inj_id}"
                                         )
-                                        resp = supabase.table("documents").insert({
-                                            "athlete_id": selected_aid,
-                                            "upload_date": n_date.isoformat(),
-                                            "document_type": "Заключение врача",
-                                            "category": "Прочее",
-                                            "file_path": file_path,
-                                            "file_name": file_name,
-                                            "comment": "Скан к осмотру"
-                                        }).execute()
-                                        if resp.data:
-                                            doc_id = resp.data[0]["id"]
+                                        
+                                        # Часть тела
+                                        b_opts = {row['name']: row['id'] for _, row in df_body_parts.iterrows()}
+                                        cur_b_name = "— не указана —"
+                                        if pd.notna(cur_i.get("body_part_id")):
+                                            for name, bid in b_opts.items():
+                                                if bid == cur_i["body_part_id"]:
+                                                    cur_b_name = name
+                                                    break
+                                        e_body = st.selectbox("Часть тела", ["— не указана —"] + list(b_opts.keys()), index=list(b_opts.keys()).index(cur_b_name) + 1 if cur_b_name in b_opts else 0)
+                                    with e_c2:
+                                        side_opts = ["Не применимо", "Правая", "Левая"]
+                                        e_side = st.selectbox("Сторона", side_opts, index=side_opts.index(cur_i["side"]) if cur_i["side"] in side_opts else 0)
+                                        sev_opts = ["Легкая", "Средняя", "Тяжелая"]
+                                        e_sev = st.selectbox("Тяжесть", sev_opts, index=sev_opts.index(cur_i["severity"]) if cur_i["severity"] in sev_opts else 0)
                                     
-                                    # Сохраняем осмотр
-                                    supabase.table("examinations").insert({
-                                        "athlete_id": selected_aid,
-                                        "examination_date": n_date.isoformat(),
-                                        "exam_template_id": t_opts[n_type],
-                                        "next_exam_date": n_next.isoformat() if n_next else None,
-                                        "is_approved": is_appr,
-                                        "restrictions": restrict_text,
-                                        "result_text": n_result.strip() or None,
-                                        "document_id": doc_id
-                                    }).execute()
+                                    e_mech = st.selectbox("Механизм", ["Не уточнено", "Контакт с соперником", "Падение", "Резкое движение без контакта", "Хроническая перегрузка"], index=0)
+                                    e_treat = st.text_area("Лечение", value=cur_i.get("treatment_description") or "")
+                                    e_days = st.number_input("Пропущено дней", value=int(cur_i.get("days_lost") or 0), min_value=0)
                                     
-                                    st.success("✅ Осмотр сохранен!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
-
-                # 6. АНТРОПОМЕТРИЯ
-                with c_anthro:
-                    st.subheader("📏 Антропометрия")
-                    my_a = df_anthro[df_anthro["athlete_id"] == selected_aid] if not df_anthro.empty else pd.DataFrame()
-                    
-                    if my_a.empty:
-                        st.info("Измерений нет.")
-                    else:
-                        # 1. Таблица
-                        d = my_a[["measurement_date", "height", "weight", "bmi", "body_fat", "muscle_mass", "chest_circuit", "thigh_circuit"]].copy()
-                        d = d.rename(columns={
-                            "measurement_date": "Дата", "height": "Рост", "weight": "Вес", 
-                            "bmi": "ИМТ", "body_fat": "% жира", "muscle_mass": "Мышцы",
-                            "chest_circuit": "Грудь", "thigh_circuit": "Бедро"
-                        })
-                        d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
-                        st.dataframe(d, use_container_width=True, hide_index=True)
-
-                        # 2. Редактирование
-                        st.divider()
-                        st.markdown("### ✏️ Редактировать измерение")
-                        
-                        anthro_options = {"— не выбрано —": None}
-                        for _, r in my_a.iterrows():
-                            label = f"{pd.to_datetime(r['measurement_date']).strftime('%d.%m.%Y')} — Вес: {r['weight']} кг"
-                            anthro_options[label] = r['id']
-                            
-                        selected_anthro_label = st.selectbox("Выберите измерение для изменения", list(anthro_options.keys()), key="edit_anthro_select")
-                        selected_anthro_id = anthro_options[selected_anthro_label]
-                        
-                        if selected_anthro_id:
-                            cur_a = my_a[my_a["id"] == selected_anthro_id].iloc[0]
-                            
-                            with st.form("edit_anthro_form"):
-                                e_c1, e_c2, e_c3 = st.columns(3)
-                                with e_c1:
-                                    e_date = st.date_input("Дата", value=pd.to_datetime(cur_a["measurement_date"]).date())
-                                    e_h = st.number_input("Рост (см)", value=float(cur_a["height"]) if pd.notna(cur_a["height"]) else 0.0, step=0.5)
-                                with e_c2:
-                                    e_w = st.number_input("Вес (кг)", value=float(cur_a["weight"]) if pd.notna(cur_a["weight"]) else 0.0, step=0.1)
-                                    e_bf = st.number_input("% жира", value=float(cur_a["body_fat"]) if pd.notna(cur_a["body_fat"]) else 0.0, step=0.1)
-                                with e_c3:
-                                    e_mm = st.number_input("Мышцы (кг)", value=float(cur_a["muscle_mass"]) if pd.notna(cur_a["muscle_mass"]) else 0.0, step=0.1)
-                                    e_cc = st.number_input("Обхват груди (см)", value=float(cur_a["chest_circuit"]) if pd.notna(cur_a["chest_circuit"]) else 0.0, step=0.5)
-                                    e_tc = st.number_input("Обхват бедра (см)", value=float(cur_a["thigh_circuit"]) if pd.notna(cur_a["thigh_circuit"]) else 0.0, step=0.5)
-                                
-                                col_save, col_del = st.columns([1, 1])
-                                with col_save:
-                                    if st.form_submit_button("💾 Сохранить", type="primary"):
-                                        try:
-                                            # Пересчитываем ИМТ
-                                            bmi = round(e_w / ((e_h / 100) ** 2), 1) if e_h > 0 and e_w > 0 else None
-                                            
-                                            supabase.table("anthropometry").update({
-                                                "measurement_date": e_date.isoformat(),
-                                                "height": e_h if e_h > 0 else None,
-                                                "weight": e_w if e_w > 0 else None,
-                                                "bmi": bmi,
-                                                "body_fat": e_bf if e_bf > 0 else None,
-                                                "muscle_mass": e_mm if e_mm > 0 else None,
-                                                "chest_circuit": e_cc if e_cc > 0 else None,
-                                                "thigh_circuit": e_tc if e_tc > 0 else None
-                                            }).eq("id", selected_anthro_id).execute()
-                                            st.success("✅ Измерение обновлено!")
+                                    col_save, col_del = st.columns([1, 1])
+                                    with col_save:
+                                        if st.form_submit_button("💾 Сохранить", type="primary"):
+                                            try:
+                                                supabase.table("injuries_and_illnesses").update({
+                                                    "incident_date": e_date.isoformat(),
+                                                    "body_part_id": b_opts[e_body] if e_body != "— не указана —" else None,
+                                                    "side": e_side, "severity": e_sev, "mechanism": e_mech,
+                                                    "treatment_description": e_treat.strip() or None,
+                                                    "days_lost": e_days
+                                                }).eq("id", selected_inj_id).execute()
+                                                
+                                                # Обновляем МКБ
+                                                supabase.table("injury_diagnoses").delete().eq("injury_id", selected_inj_id).execute()
+                                                for did in selected_diag_ids:
+                                                    supabase.table("injury_diagnoses").insert({
+                                                        "injury_id": selected_inj_id, "diagnosis_id": did
+                                                    }).execute()
+                                                    
+                                                st.success("✅ Травма обновлена!")
+                                                st.cache_data.clear()
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"Ошибка: {e}")
+                                    with col_del:
+                                        if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                            supabase.table("injuries_and_illnesses").delete().eq("id", selected_inj_id).execute()
+                                            st.success("✅ Травма удалена!")
                                             st.cache_data.clear()
                                             st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Ошибка: {e}")
-                                with col_del:
-                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                        supabase.table("anthropometry").delete().eq("id", selected_anthro_id).execute()
-                                        st.success("✅ Измерение удалено!")
-                                        st.cache_data.clear()
-                                        st.rerun()
 
-                    # 3. Добавление
-                    with st.expander("➕ Добавить новое измерение"):
-                        with st.form("new_anthro_form"):
-                            a_c1, a_c2, a_c3 = st.columns(3)
-                            with a_c1:
-                                n_date = st.date_input("Дата измерения", value=date.today())
-                                n_h = st.number_input("Рост (см)", value=0.0, step=0.5)
-                            with a_c2:
-                                n_w = st.number_input("Вес (кг)", value=0.0, step=0.1)
-                                n_bf = st.number_input("% жира", value=0.0, step=0.1)
-                            with a_c3:
-                                n_mm = st.number_input("Мышечная масса (кг)", value=0.0, step=0.1)
-                                n_cc = st.number_input("Обхват груди (см)", value=0.0, step=0.5)
-                                n_tc = st.number_input("Обхват бедра (см)", value=0.0, step=0.5)
-                            
-                            if st.form_submit_button("💾 Сохранить измерение", type="primary"):
-                                try:
-                                    bmi = round(n_w / ((n_h / 100) ** 2), 1) if n_h > 0 and n_w > 0 else None
+                        # 3. Добавление
+                        with st.expander("➕ Добавить травму"):
+                            with st.form("new_inj_form"):
+                                n_c1, n_c2 = st.columns(2)
+                                with n_c1:
+                                    n_date = st.date_input("Дата травмы", value=date.today())
+                                    n_diag_ids = render_diagnosis_multiselect(label="Диагнозы (МКБ)", key_suffix=f"new_inj_{selected_aid}")
                                     
-                                    supabase.table("anthropometry").insert({
-                                        "athlete_id": selected_aid,
-                                        "measurement_date": n_date.isoformat(),
-                                        "height": n_h if n_h > 0 else None,
-                                        "weight": n_w if n_w > 0 else None,
-                                        "bmi": bmi,
-                                        "body_fat": n_bf if n_bf > 0 else None,
-                                        "muscle_mass": n_mm if n_mm > 0 else None,
-                                        "chest_circuit": n_cc if n_cc > 0 else None,
-                                        "thigh_circuit": n_tc if n_tc > 0 else None
-                                    }).execute()
-                                    st.success("✅ Измерение сохранено!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
-
-                # 7. ЛЕКАРСТВА
-                with c_meds:
-                    st.subheader("💊 Назначения лекарств")
-                    my_m = df_meds_current[df_meds_current["athlete_id"] == selected_aid] if not df_meds_current.empty else pd.DataFrame()
-                    
-                    if my_m.empty:
-                        st.info("Назначений нет.")
-                    else:
-                        # 1. Таблица
-                        d = my_m[["medicine_name", "dosage", "frequency", "course_start", "course_end", "wada_status"]].copy()
-                        d = d.rename(columns={
-                            "medicine_name": "Препарат", "dosage": "Дозировка", 
-                            "frequency": "Кратность", "course_start": "С", 
-                            "course_end": "По", "wada_status": "WADA"
-                        })
-                        d["С"] = pd.to_datetime(d["С"]).dt.strftime('%d.%m.%Y')
-                        d["По"] = pd.to_datetime(d["По"]).dt.strftime('%d.%m.%Y')
-                        d = d.fillna("—")
-                        st.dataframe(d, use_container_width=True, hide_index=True)
-
-                        # 2. Редактирование
-                        st.divider()
-                        st.markdown("### ✏️ Редактировать назначение")
-                        
-                        med_options = {"— не выбрано —": None}
-                        for _, r in my_m.iterrows():
-                            label = f"{pd.to_datetime(r['course_start']).strftime('%d.%m.%Y')} — {r['medicine_name']}"
-                            med_options[label] = r['id']
-                            
-                        selected_med_label = st.selectbox("Выберите назначение для изменения", list(med_options.keys()), key="edit_med_select")
-                        selected_med_id = med_options[selected_med_label]
-                        
-                        if selected_med_id:
-                            cur_m = my_m[my_m["id"] == selected_med_id].iloc[0]
-                            
-                            with st.form("edit_med_form"):
-                                e_c1, e_c2 = st.columns(2)
-                                with e_c1:
-                                    # Выбор препарата
-                                    meds_dict = {row['name']: row['id'] for _, row in df_medicines.iterrows()}
-                                    cur_med_name = "— не выбрано —"
-                                    for name, mid in meds_dict.items():
-                                        if mid == cur_m["medicine_id"]:
-                                            cur_med_name = name
-                                            break
-                                    
-                                    e_med = st.selectbox("Препарат", list(meds_dict.keys()), index=list(meds_dict.keys()).index(cur_med_name) if cur_med_name in meds_dict else 0)
-                                    
-                                    # Автоподстановка для редактирования (если дозировки нет, берем стандартную)
-                                    cur_med_row = df_medicines[df_medicines["id"] == meds_dict[e_med]].iloc[0]
-                                    def_dosage = cur_m.get("dosage") or cur_med_row.get("standard_dosage") or ""
-                                    def_freq = cur_m.get("frequency") or cur_med_row.get("standard_frequency") or ""
-                                    
-                                    e_dosage = st.text_input("Дозировка", value=def_dosage)
-                                    e_freq = st.text_input("Кратность (например, 2 раза в день)", value=def_freq)
-                                    
-                                with e_c2:
-                                    e_start = st.date_input("Начало курса", value=pd.to_datetime(cur_m["course_start"]).date())
-                                    e_end = st.date_input("Конец курса", value=pd.to_datetime(cur_m["course_end"]).date())
-                                    
-                                    route_opts = ["Перорально", "Внутримышечно", "Внутривенно", "Местно", "Ингаляционно"]
-                                    e_route = st.selectbox("Способ введения", route_opts, index=route_opts.index(cur_m["administration_route"]) if cur_m.get("administration_route") in route_opts else 0)
+                                    # Часть тела
+                                    b_opts = {row['name']: row['id'] for _, row in df_body_parts.iterrows()}
+                                    n_body = st.selectbox("Часть тела", ["— не указана —"] + list(b_opts.keys()))
+                                with n_c2:
+                                    n_side = st.selectbox("Сторона", ["Не применимо", "Правая", "Левая"])
+                                    n_sev = st.selectbox("Тяжесть", ["Легкая", "Средняя", "Тяжелая"])
+                                    n_mech = st.selectbox("Механизм", ["Не уточнено", "Контакт с соперником", "Падение", "Резкое движение без контакта", "Хроническая перегрузка"])
                                 
-                                e_notes = st.text_area("Примечания", value=cur_m.get("notes") or "")
+                                n_treat = st.text_area("Лечение")
+                                n_days = st.number_input("Пропущено дней", value=0, min_value=0)
                                 
-                                col_save, col_del = st.columns([1, 1])
-                                with col_save:
-                                    if st.form_submit_button("💾 Сохранить", type="primary"):
-                                        try:
-                                            supabase.table("medication_intake").update({
-                                                "medicine_id": meds_dict[e_med],
-                                                "dosage": e_dosage.strip() or None,
-                                                "frequency": e_freq.strip() or None,
-                                                "course_start": e_start.isoformat(),
-                                                "course_end": e_end.isoformat(),
-                                                "administration_route": e_route,
-                                                "notes": e_notes.strip() or None
-                                            }).eq("id", selected_med_id).execute()
-                                            st.success("✅ Назначение обновлено!")
-                                            st.cache_data.clear()
-                                            st.rerun()
-                                        except Exception as e:
-                                            st.error(f"Ошибка: {e}")
-                                with col_del:
-                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                        supabase.table("medication_intake").delete().eq("id", selected_med_id).execute()
-                                        st.success("✅ Назначение удалено!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-
-                    # 3. Добавление
-                    with st.expander("➕ Назначить лекарство"):
-                        # Получаем список препаратов
-                        meds_dict = {row['name']: row['id'] for _, row in df_medicines.iterrows()}
-                        
-                        # --- КНОПКА ДОБАВЛЕНИЯ ПРЕПАРАТА В СПРАВОЧНИК ---
-                        if st.button("🆕 Добавить новый препарат в справочник", type="secondary"):
-                            st.session_state["show_new_med_in_prescribe"] = True
-                            
-                        if st.session_state.get("show_new_med_in_prescribe", False):
-                            st.markdown("**Новый препарат:**")
-                            nm1, nm2 = st.columns(2)
-                            with nm1:
-                                nm_name = st.text_input("Название препарата")
-                                nm_dosage = st.text_input("Стандартная дозировка")
-                            with nm2:
-                                nm_freq = st.text_input("Стандартная кратность")
-                                nm_wada = st.selectbox("WADA", ["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"])
-                            if st.button("💾 Сохранить препарат"):
-                                if nm_name.strip():
+                                if st.form_submit_button("💾 Сохранить травму", type="primary"):
                                     try:
-                                        resp = supabase.table("dict_medicines").insert({
-                                            "name": nm_name.strip(),
-                                            "wada_status": nm_wada,
-                                            "standard_dosage": nm_dosage.strip() or None,
-                                            "standard_frequency": nm_freq.strip() or None
+                                        resp = supabase.table("injuries_and_illnesses").insert({
+                                            "athlete_id": selected_aid,
+                                            "incident_date": n_date.isoformat(),
+                                            "body_part_id": b_opts[n_body] if n_body != "— не указана —" else None,
+                                            "side": n_side, "severity": n_sev, "mechanism": n_mech,
+                                            "treatment_description": n_treat.strip() or None,
+                                            "days_lost": n_days
                                         }).execute()
-                                        st.success("Препарат добавлен! Обновите страницу, чтобы он появился в списке.")
+                                        
+                                        if resp.data and n_diag_ids:
+                                            new_iid = resp.data[0]["id"]
+                                            for did in n_diag_ids:
+                                                supabase.table("injury_diagnoses").insert({
+                                                    "injury_id": new_iid, "diagnosis_id": did
+                                                }).execute()
+                                                
+                                        st.success("✅ Травма сохранена!")
                                         st.cache_data.clear()
-                                        st.session_state["show_new_med_in_prescribe"] = False
                                         st.rerun()
                                     except Exception as e:
                                         st.error(f"Ошибка: {e}")
 
-                        # Выбор препарата
-                        n_med = st.selectbox("Препарат *", list(meds_dict.keys()), key="new_med_select")
+                    # 5. ОСМОТРЫ
+                    with c_exams:
+                        st.subheader("🏥 Медицинские осмотры")
+                        my_e = df_all_exams[df_all_exams["athlete_id"].astype(str) == str(selected_aid)] if not df_all_exams.empty else pd.DataFrame()
                         
-                        # Находим выбранный препарат в датафрейме для автоподстановки
-                        cur_med_row = df_medicines[df_medicines["id"] == meds_dict[n_med]].iloc[0] if n_med else None
-                        
-                        # Подставляем стандартные значения, если они есть
-                        default_dosage = cur_med_row.get("standard_dosage", "") if cur_med_row is not None else ""
-                        default_freq = cur_med_row.get("standard_frequency", "") if cur_med_row is not None else ""
-                        
-                        with st.form("new_med_form"):
-                            n_c1, n_c2 = st.columns(2)
-                            with n_c1:
-                                n_dosage = st.text_input("Дозировка", value=default_dosage if default_dosage else "")
-                                n_freq = st.text_input("Кратность", value=default_freq if default_freq else "")
-                            with n_c2:
-                                n_start = st.date_input("Начало курса", value=date.today())
-                                n_end = st.date_input("Конец курса", value=date.today() + timedelta(days=7))
-                                n_route = st.selectbox("Способ введения", ["Перорально", "Внутримышечно", "Внутривенно", "Местно", "Ингаляционно"])
+                        if my_e.empty:
+                            st.info("Осмотров нет.")
+                        else:
+                            # 1. Таблица
+                            d = my_e[["examination_date", "exam_name", "is_approved", "restrictions", "next_exam_date"]].copy()
+                            d = d.rename(columns={
+                                "examination_date": "Дата", "exam_name": "Тип осмотра", 
+                                "is_approved": "Допуск", "restrictions": "Ограничения", 
+                                "next_exam_date": "Следующий"
+                            })
+                            d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
+                            d["Следующий"] = pd.to_datetime(d["Следующий"]).dt.strftime('%d.%m.%Y')
                             
-                            n_notes = st.text_area("Примечания")
+                            def format_approval(row):
+                                if row["Допуск"] is True:
+                                    return "✅ Допущен" if not row["Ограничения"] else "⚠️ С ограничениями"
+                                return "❌ Не допущен"
                             
-                            if st.form_submit_button("💾 Сохранить назначение", type="primary"):
-                                try:
-                                    supabase.table("medication_intake").insert({
-                                        "athlete_id": selected_aid,
-                                        "medicine_id": meds_dict[n_med],
-                                        "prescribed_date": date.today().isoformat(),
-                                        "course_start": n_start.isoformat(),
-                                        "course_end": n_end.isoformat(),
-                                        "dosage": n_dosage.strip() or None,
-                                        "frequency": n_freq.strip() or None,
-                                        "administration_route": n_route,
-                                        "notes": n_notes.strip() or None
-                                    }).execute()
-                                    st.success("✅ Лекарство назначено!")
-                                    st.cache_data.clear()
-                                    st.rerun()
-                                except Exception as e:
-                                    st.error(f"Ошибка: {e}")
+                            d["Допуск"] = d.apply(format_approval, axis=1)
+                            d = d.fillna("—")
+                            st.dataframe(d, use_container_width=True, hide_index=True)
+
+                            # 2. Редактирование
+                            st.divider()
+                            st.markdown("### ✏️ Редактировать осмотр")
+                            
+                            exam_options = {"— не выбрано —": None}
+                            for _, r in my_e.iterrows():
+                                label = f"{pd.to_datetime(r['examination_date']).strftime('%d.%m.%Y')} — {r['exam_name']}"
+                                exam_options[label] = r['id']
+                                
+                            selected_exam_label = st.selectbox("Выберите осмотр", list(exam_options.keys()), key="edit_exam_select")
+                            selected_exam_id = exam_options[selected_exam_label]
+                            
+                            if selected_exam_id:
+                                cur_e = my_e[my_e["id"] == selected_exam_id].iloc[0]
+                                
+                                with st.form("edit_exam_form"):
+                                    e_c1, e_c2 = st.columns(2)
+                                    with e_c1:
+                                        e_date = st.date_input("Дата осмотра", value=pd.to_datetime(cur_e["examination_date"]).date())
+                                        t_opts = {row['name']: row['id'] for _, row in df_exam_templates.iterrows()}
+                                        cur_t_name = "— не выбрано —"
+                                        for name, tid in t_opts.items():
+                                            if tid == cur_e["exam_template_id"]:
+                                                cur_t_name = name
+                                                break
+                                        e_type = st.selectbox("Тип осмотра", list(t_opts.keys()), index=list(t_opts.keys()).index(cur_t_name) if cur_t_name in t_opts else 0)
+                                    with e_c2:
+                                        e_next = st.date_input("Следующий осмотр", value=pd.to_datetime(cur_e["next_exam_date"]).date() if pd.notna(cur_e.get("next_exam_date")) else None)
+                                        approval_opts = ["Допущен", "Допущен с ограничениями", "Не допущен"]
+                                        cur_status = "Допущен" if cur_e.get("is_approved") is True and not cur_e.get("restrictions") else ("Допущен с ограничениями" if cur_e.get("is_approved") is True else "Не допущен")
+                                        e_status = st.selectbox("Статус", approval_opts, index=approval_opts.index(cur_status))
+                                    
+                                    e_result = st.text_area("Заключение", value=cur_e.get("result_text") or "")
+                                    e_restrict = st.text_input("Ограничения (если есть)", value=cur_e.get("restrictions") or "")
+                                    
+                                    # ЗАГРУЗКА PDF
+                                    st.markdown("**Прикрепить скан (PDF)**")
+                                    uploaded_pdf = st.file_uploader("Загрузить новый файл", type=["pdf"], key="edit_exam_pdf")
+                                    
+                                    col_save, col_del = st.columns([1, 1])
+                                    with col_save:
+                                        if st.form_submit_button("💾 Сохранить", type="primary"):
+                                            try:
+                                                is_appr = e_status in ["Допущен", "Допущен с ограничениями"]
+                                                restrict_text = e_restrict.strip() if e_status == "Допущен с ограничениями" else None
+                                                
+                                                # Если загрузили файл — сохраняем его
+                                                doc_id = cur_e.get("document_id")
+                                                if uploaded_pdf:
+                                                    file_name = uploaded_pdf.name
+                                                    file_path = f"{selected_aid}/{file_name}"
+                                                    
+                                                    # Загружаем в Storage
+                                                    supabase.storage.from_("medical_documents").upload(
+                                                        path=file_path,
+                                                        file=uploaded_pdf.getvalue(),
+                                                        file_options={"content-type": "application/pdf"}
+                                                    )
+                                                    # Создаем запись в documents
+                                                    resp = supabase.table("documents").insert({
+                                                        "athlete_id": selected_aid,
+                                                        "upload_date": e_date.isoformat(),
+                                                        "document_type": "Заключение врача",
+                                                        "category": "Прочее",
+                                                        "file_path": file_path,
+                                                        "file_name": file_name,
+                                                        "comment": "Скан к осмотру"
+                                                    }).execute()
+                                                    if resp.data:
+                                                        doc_id = resp.data[0]["id"]
+                                                
+                                                # Обновляем осмотр
+                                                supabase.table("examinations").update({
+                                                    "examination_date": e_date.isoformat(),
+                                                    "exam_template_id": t_opts[e_type],
+                                                    "next_exam_date": e_next.isoformat() if e_next else None,
+                                                    "is_approved": is_appr,
+                                                    "restrictions": restrict_text,
+                                                    "result_text": e_result.strip() or None,
+                                                    "document_id": doc_id
+                                                }).eq("id", selected_exam_id).execute()
+                                                
+                                                st.success("✅ Осмотр обновлен!")
+                                                st.cache_data.clear()
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"Ошибка: {e}")
+                                    with col_del:
+                                        if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                            supabase.table("examinations").delete().eq("id", selected_exam_id).execute()
+                                            st.success("✅ Осмотр удален!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+
+                        # 3. Добавление
+                        with st.expander("➕ Добавить новый осмотр"):
+                            with st.form("new_exam_form"):
+                                n_c1, n_c2 = st.columns(2)
+                                with n_c1:
+                                    n_date = st.date_input("Дата осмотра", value=date.today())
+                                    t_opts = {row['name']: row['id'] for _, row in df_exam_templates.iterrows()}
+                                    n_type = st.selectbox("Тип осмотра", list(t_opts.keys()))
+                                with n_c2:
+                                    n_next = st.date_input("Дата следующего осмотра", value=None)
+                                    n_status = st.selectbox("Статус", ["Допущен", "Допущен с ограничениями", "Не допущен"])
+                                
+                                n_result = st.text_area("Заключение")
+                                n_restrict = st.text_input("Ограничения (если есть)")
+                                
+                                # ЗАГРУЗКА PDF
+                                st.markdown("**Прикрепить скан (PDF)**")
+                                uploaded_pdf = st.file_uploader("Загрузить новый файл", type=["pdf"], key="new_exam_pdf")
+                                
+                                if st.form_submit_button("💾 Сохранить осмотр", type="primary"):
+                                    try:
+                                        is_appr = n_status in ["Допущен", "Допущен с ограничениями"]
+                                        restrict_text = n_restrict.strip() if n_status == "Допущен с ограничениями" else None
+                                        
+                                        doc_id = None
+                                        # Если загрузили файл — сначала сохраняем его
+                                        if uploaded_pdf:
+                                            file_name = uploaded_pdf.name
+                                            file_path = f"{selected_aid}/{file_name}"
+                                            
+                                            supabase.storage.from_("medical_documents").upload(
+                                                path=file_path,
+                                                file=uploaded_pdf.getvalue(),
+                                                file_options={"content-type": "application/pdf"}
+                                            )
+                                            resp = supabase.table("documents").insert({
+                                                "athlete_id": selected_aid,
+                                                "upload_date": n_date.isoformat(),
+                                                "document_type": "Заключение врача",
+                                                "category": "Прочее",
+                                                "file_path": file_path,
+                                                "file_name": file_name,
+                                                "comment": "Скан к осмотру"
+                                            }).execute()
+                                            if resp.data:
+                                                doc_id = resp.data[0]["id"]
+                                        
+                                        # Сохраняем осмотр
+                                        supabase.table("examinations").insert({
+                                            "athlete_id": selected_aid,
+                                            "examination_date": n_date.isoformat(),
+                                            "exam_template_id": t_opts[n_type],
+                                            "next_exam_date": n_next.isoformat() if n_next else None,
+                                            "is_approved": is_appr,
+                                            "restrictions": restrict_text,
+                                            "result_text": n_result.strip() or None,
+                                            "document_id": doc_id
+                                        }).execute()
+                                        
+                                        st.success("✅ Осмотр сохранен!")
+                                        st.cache_data.clear()
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка: {e}")
+
+                    # 6. АНТРОПОМЕТРИЯ
+                    with c_anthro:
+                        st.subheader("📏 Антропометрия")
+                        my_a = df_anthro[df_anthro["athlete_id"] == selected_aid] if not df_anthro.empty else pd.DataFrame()
+                        
+                        if my_a.empty:
+                            st.info("Измерений нет.")
+                        else:
+                            # 1. Таблица
+                            d = my_a[["measurement_date", "height", "weight", "bmi", "body_fat", "muscle_mass", "chest_circuit", "thigh_circuit"]].copy()
+                            d = d.rename(columns={
+                                "measurement_date": "Дата", "height": "Рост", "weight": "Вес", 
+                                "bmi": "ИМТ", "body_fat": "% жира", "muscle_mass": "Мышцы",
+                                "chest_circuit": "Грудь", "thigh_circuit": "Бедро"
+                            })
+                            d["Дата"] = pd.to_datetime(d["Дата"]).dt.strftime('%d.%m.%Y')
+                            st.dataframe(d, use_container_width=True, hide_index=True)
+
+                            # 2. Редактирование
+                            st.divider()
+                            st.markdown("### ✏️ Редактировать измерение")
+                            
+                            anthro_options = {"— не выбрано —": None}
+                            for _, r in my_a.iterrows():
+                                label = f"{pd.to_datetime(r['measurement_date']).strftime('%d.%m.%Y')} — Вес: {r['weight']} кг"
+                                anthro_options[label] = r['id']
+                                
+                            selected_anthro_label = st.selectbox("Выберите измерение для изменения", list(anthro_options.keys()), key="edit_anthro_select")
+                            selected_anthro_id = anthro_options[selected_anthro_label]
+                            
+                            if selected_anthro_id:
+                                cur_a = my_a[my_a["id"] == selected_anthro_id].iloc[0]
+                                
+                                with st.form("edit_anthro_form"):
+                                    e_c1, e_c2, e_c3 = st.columns(3)
+                                    with e_c1:
+                                        e_date = st.date_input("Дата", value=pd.to_datetime(cur_a["measurement_date"]).date())
+                                        e_h = st.number_input("Рост (см)", value=float(cur_a["height"]) if pd.notna(cur_a["height"]) else 0.0, step=0.5)
+                                    with e_c2:
+                                        e_w = st.number_input("Вес (кг)", value=float(cur_a["weight"]) if pd.notna(cur_a["weight"]) else 0.0, step=0.1)
+                                        e_bf = st.number_input("% жира", value=float(cur_a["body_fat"]) if pd.notna(cur_a["body_fat"]) else 0.0, step=0.1)
+                                    with e_c3:
+                                        e_mm = st.number_input("Мышцы (кг)", value=float(cur_a["muscle_mass"]) if pd.notna(cur_a["muscle_mass"]) else 0.0, step=0.1)
+                                        e_cc = st.number_input("Обхват груди (см)", value=float(cur_a["chest_circuit"]) if pd.notna(cur_a["chest_circuit"]) else 0.0, step=0.5)
+                                        e_tc = st.number_input("Обхват бедра (см)", value=float(cur_a["thigh_circuit"]) if pd.notna(cur_a["thigh_circuit"]) else 0.0, step=0.5)
+                                    
+                                    col_save, col_del = st.columns([1, 1])
+                                    with col_save:
+                                        if st.form_submit_button("💾 Сохранить", type="primary"):
+                                            try:
+                                                # Пересчитываем ИМТ
+                                                bmi = round(e_w / ((e_h / 100) ** 2), 1) if e_h > 0 and e_w > 0 else None
+                                                
+                                                supabase.table("anthropometry").update({
+                                                    "measurement_date": e_date.isoformat(),
+                                                    "height": e_h if e_h > 0 else None,
+                                                    "weight": e_w if e_w > 0 else None,
+                                                    "bmi": bmi,
+                                                    "body_fat": e_bf if e_bf > 0 else None,
+                                                    "muscle_mass": e_mm if e_mm > 0 else None,
+                                                    "chest_circuit": e_cc if e_cc > 0 else None,
+                                                    "thigh_circuit": e_tc if e_tc > 0 else None
+                                                }).eq("id", selected_anthro_id).execute()
+                                                st.success("✅ Измерение обновлено!")
+                                                st.cache_data.clear()
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"Ошибка: {e}")
+                                    with col_del:
+                                        if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                            supabase.table("anthropometry").delete().eq("id", selected_anthro_id).execute()
+                                            st.success("✅ Измерение удалено!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+
+                        # 3. Добавление
+                        with st.expander("➕ Добавить новое измерение"):
+                            with st.form("new_anthro_form"):
+                                a_c1, a_c2, a_c3 = st.columns(3)
+                                with a_c1:
+                                    n_date = st.date_input("Дата измерения", value=date.today())
+                                    n_h = st.number_input("Рост (см)", value=0.0, step=0.5)
+                                with a_c2:
+                                    n_w = st.number_input("Вес (кг)", value=0.0, step=0.1)
+                                    n_bf = st.number_input("% жира", value=0.0, step=0.1)
+                                with a_c3:
+                                    n_mm = st.number_input("Мышечная масса (кг)", value=0.0, step=0.1)
+                                    n_cc = st.number_input("Обхват груди (см)", value=0.0, step=0.5)
+                                    n_tc = st.number_input("Обхват бедра (см)", value=0.0, step=0.5)
+                                
+                                if st.form_submit_button("💾 Сохранить измерение", type="primary"):
+                                    try:
+                                        bmi = round(n_w / ((n_h / 100) ** 2), 1) if n_h > 0 and n_w > 0 else None
+                                        
+                                        supabase.table("anthropometry").insert({
+                                            "athlete_id": selected_aid,
+                                            "measurement_date": n_date.isoformat(),
+                                            "height": n_h if n_h > 0 else None,
+                                            "weight": n_w if n_w > 0 else None,
+                                            "bmi": bmi,
+                                            "body_fat": n_bf if n_bf > 0 else None,
+                                            "muscle_mass": n_mm if n_mm > 0 else None,
+                                            "chest_circuit": n_cc if n_cc > 0 else None,
+                                            "thigh_circuit": n_tc if n_tc > 0 else None
+                                        }).execute()
+                                        st.success("✅ Измерение сохранено!")
+                                        st.cache_data.clear()
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка: {e}")
+
+                    # 7. ЛЕКАРСТВА
+                    with c_meds:
+                        st.subheader("💊 Назначения лекарств")
+                        my_m = df_meds_current[df_meds_current["athlete_id"] == selected_aid] if not df_meds_current.empty else pd.DataFrame()
+                        
+                        if my_m.empty:
+                            st.info("Назначений нет.")
+                        else:
+                            # 1. Таблица
+                            d = my_m[["medicine_name", "dosage", "frequency", "course_start", "course_end", "wada_status"]].copy()
+                            d = d.rename(columns={
+                                "medicine_name": "Препарат", "dosage": "Дозировка", 
+                                "frequency": "Кратность", "course_start": "С", 
+                                "course_end": "По", "wada_status": "WADA"
+                            })
+                            d["С"] = pd.to_datetime(d["С"]).dt.strftime('%d.%m.%Y')
+                            d["По"] = pd.to_datetime(d["По"]).dt.strftime('%d.%m.%Y')
+                            d = d.fillna("—")
+                            st.dataframe(d, use_container_width=True, hide_index=True)
+
+                            # 2. Редактирование
+                            st.divider()
+                            st.markdown("### ✏️ Редактировать назначение")
+                            
+                            med_options = {"— не выбрано —": None}
+                            for _, r in my_m.iterrows():
+                                label = f"{pd.to_datetime(r['course_start']).strftime('%d.%m.%Y')} — {r['medicine_name']}"
+                                med_options[label] = r['id']
+                                
+                            selected_med_label = st.selectbox("Выберите назначение для изменения", list(med_options.keys()), key="edit_med_select")
+                            selected_med_id = med_options[selected_med_label]
+                            
+                            if selected_med_id:
+                                cur_m = my_m[my_m["id"] == selected_med_id].iloc[0]
+                                
+                                with st.form("edit_med_form"):
+                                    e_c1, e_c2 = st.columns(2)
+                                    with e_c1:
+                                        # Выбор препарата
+                                        meds_dict = {row['name']: row['id'] for _, row in df_medicines.iterrows()}
+                                        cur_med_name = "— не выбрано —"
+                                        for name, mid in meds_dict.items():
+                                            if mid == cur_m["medicine_id"]:
+                                                cur_med_name = name
+                                                break
+                                        
+                                        e_med = st.selectbox("Препарат", list(meds_dict.keys()), index=list(meds_dict.keys()).index(cur_med_name) if cur_med_name in meds_dict else 0)
+                                        
+                                        # Автоподстановка для редактирования (если дозировки нет, берем стандартную)
+                                        cur_med_row = df_medicines[df_medicines["id"] == meds_dict[e_med]].iloc[0]
+                                        def_dosage = cur_m.get("dosage") or cur_med_row.get("standard_dosage") or ""
+                                        def_freq = cur_m.get("frequency") or cur_med_row.get("standard_frequency") or ""
+                                        
+                                        e_dosage = st.text_input("Дозировка", value=def_dosage)
+                                        e_freq = st.text_input("Кратность (например, 2 раза в день)", value=def_freq)
+                                        
+                                    with e_c2:
+                                        e_start = st.date_input("Начало курса", value=pd.to_datetime(cur_m["course_start"]).date())
+                                        e_end = st.date_input("Конец курса", value=pd.to_datetime(cur_m["course_end"]).date())
+                                        
+                                        route_opts = ["Перорально", "Внутримышечно", "Внутривенно", "Местно", "Ингаляционно"]
+                                        e_route = st.selectbox("Способ введения", route_opts, index=route_opts.index(cur_m["administration_route"]) if cur_m.get("administration_route") in route_opts else 0)
+                                    
+                                    e_notes = st.text_area("Примечания", value=cur_m.get("notes") or "")
+                                    
+                                    col_save, col_del = st.columns([1, 1])
+                                    with col_save:
+                                        if st.form_submit_button("💾 Сохранить", type="primary"):
+                                            try:
+                                                supabase.table("medication_intake").update({
+                                                    "medicine_id": meds_dict[e_med],
+                                                    "dosage": e_dosage.strip() or None,
+                                                    "frequency": e_freq.strip() or None,
+                                                    "course_start": e_start.isoformat(),
+                                                    "course_end": e_end.isoformat(),
+                                                    "administration_route": e_route,
+                                                    "notes": e_notes.strip() or None
+                                                }).eq("id", selected_med_id).execute()
+                                                st.success("✅ Назначение обновлено!")
+                                                st.cache_data.clear()
+                                                st.rerun()
+                                            except Exception as e:
+                                                st.error(f"Ошибка: {e}")
+                                    with col_del:
+                                        if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                            supabase.table("medication_intake").delete().eq("id", selected_med_id).execute()
+                                            st.success("✅ Назначение удалено!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+
+                        # 3. Добавление
+                        with st.expander("➕ Назначить лекарство"):
+                            # Получаем список препаратов
+                            meds_dict = {row['name']: row['id'] for _, row in df_medicines.iterrows()}
+                            
+                            # --- КНОПКА ДОБАВЛЕНИЯ ПРЕПАРАТА В СПРАВОЧНИК ---
+                            if st.button("🆕 Добавить новый препарат в справочник", type="secondary"):
+                                st.session_state["show_new_med_in_prescribe"] = True
+                                
+                            if st.session_state.get("show_new_med_in_prescribe", False):
+                                st.markdown("**Новый препарат:**")
+                                nm1, nm2 = st.columns(2)
+                                with nm1:
+                                    nm_name = st.text_input("Название препарата")
+                                    nm_dosage = st.text_input("Стандартная дозировка")
+                                with nm2:
+                                    nm_freq = st.text_input("Стандартная кратность")
+                                    nm_wada = st.selectbox("WADA", ["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"])
+                                if st.button("💾 Сохранить препарат"):
+                                    if nm_name.strip():
+                                        try:
+                                            resp = supabase.table("dict_medicines").insert({
+                                                "name": nm_name.strip(),
+                                                "wada_status": nm_wada,
+                                                "standard_dosage": nm_dosage.strip() or None,
+                                                "standard_frequency": nm_freq.strip() or None
+                                            }).execute()
+                                            st.success("Препарат добавлен! Обновите страницу, чтобы он появился в списке.")
+                                            st.cache_data.clear()
+                                            st.session_state["show_new_med_in_prescribe"] = False
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+
+                            # Выбор препарата
+                            n_med = st.selectbox("Препарат *", list(meds_dict.keys()), key="new_med_select")
+                            
+                            # Находим выбранный препарат в датафрейме для автоподстановки
+                            cur_med_row = df_medicines[df_medicines["id"] == meds_dict[n_med]].iloc[0] if n_med else None
+                            
+                            # Подставляем стандартные значения, если они есть
+                            default_dosage = cur_med_row.get("standard_dosage", "") if cur_med_row is not None else ""
+                            default_freq = cur_med_row.get("standard_frequency", "") if cur_med_row is not None else ""
+                            
+                            with st.form("new_med_form"):
+                                n_c1, n_c2 = st.columns(2)
+                                with n_c1:
+                                    n_dosage = st.text_input("Дозировка", value=default_dosage if default_dosage else "")
+                                    n_freq = st.text_input("Кратность", value=default_freq if default_freq else "")
+                                with n_c2:
+                                    n_start = st.date_input("Начало курса", value=date.today())
+                                    n_end = st.date_input("Конец курса", value=date.today() + timedelta(days=7))
+                                    n_route = st.selectbox("Способ введения", ["Перорально", "Внутримышечно", "Внутривенно", "Местно", "Ингаляционно"])
+                                
+                                n_notes = st.text_area("Примечания")
+                                
+                                if st.form_submit_button("💾 Сохранить назначение", type="primary"):
+                                    try:
+                                        supabase.table("medication_intake").insert({
+                                            "athlete_id": selected_aid,
+                                            "medicine_id": meds_dict[n_med],
+                                            "prescribed_date": date.today().isoformat(),
+                                            "course_start": n_start.isoformat(),
+                                            "course_end": n_end.isoformat(),
+                                            "dosage": n_dosage.strip() or None,
+                                            "frequency": n_freq.strip() or None,
+                                            "administration_route": n_route,
+                                            "notes": n_notes.strip() or None
+                                        }).execute()
+                                        st.success("✅ Лекарство назначено!")
+                                        st.cache_data.clear()
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error(f"Ошибка: {e}")
 
         # ------------------------------------------
     # ВКЛАДКА 3: АНАЛИТИКА
@@ -2231,7 +2241,7 @@ else:
                 st.line_chart(rpe_by_day, use_container_width=True)
             else:
                 st.info("Нет данных RPE за этот период.")
-                
+
         # 3. Травматизм
         with chart_tab3:
             if not df_an_injuries.empty:
@@ -2287,225 +2297,226 @@ else:
     # ------------------------------------------
     # ВКЛАДКА 4: СПРАВОЧНИКИ
     # ------------------------------------------
-    with tab_dicts:
-        st.header("⚙️ Управление справочниками")
-        
-        dict_tabs = st.tabs(["💊 Препараты и группы", "🩺 Коды МКБ"])
-        d_meds, d_mkb = dict_tabs
-        
-        with d_meds:
-            # === УПРАВЛЕНИЕ ГРУППАМИ ===
-            st.subheader("📁 Группы препаратов")
+    if tab_dicts:
+        with tab_dicts:
+            st.header("⚙️ Управление справочниками")
             
-            # 1. Просмотр и удаление групп
-            if not df_med_groups.empty:
-                for _, g in df_med_groups.iterrows():
-                    g_col1, g_col2 = st.columns([4, 1])
-                    with g_col1:
-                        st.markdown(f"**{g['name']}**")
-                    with g_col2:
-                        if st.button("🗑️", key=f"del_group_{g['id']}"):
+            dict_tabs = st.tabs(["💊 Препараты и группы", "🩺 Коды МКБ"])
+            d_meds, d_mkb = dict_tabs
+            
+            with d_meds:
+                # === УПРАВЛЕНИЕ ГРУППАМИ ===
+                st.subheader("📁 Группы препаратов")
+                
+                # 1. Просмотр и удаление групп
+                if not df_med_groups.empty:
+                    for _, g in df_med_groups.iterrows():
+                        g_col1, g_col2 = st.columns([4, 1])
+                        with g_col1:
+                            st.markdown(f"**{g['name']}**")
+                        with g_col2:
+                            if st.button("🗑️", key=f"del_group_{g['id']}"):
+                                try:
+                                    # Удаляем группу (связи удалятся каскадно)
+                                    supabase.table("dict_medicine_groups").delete().eq("id", g['id']).execute()
+                                    st.success(f"Группа '{g['name']}' удалена!")
+                                    st.cache_data.clear()
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Ошибка: {e}")
+                else:
+                    st.info("Групп нет.")
+                
+                # 2. Добавление группы
+                with st.expander("➕ Добавить группу"):
+                    new_group = st.text_input("Название группы (например, Противовоспалительные)", key="add_group_input")
+                    if st.button("Добавить группу", key="add_group_btn"):
+                        if new_group.strip():
                             try:
-                                # Удаляем группу (связи удалятся каскадно)
-                                supabase.table("dict_medicine_groups").delete().eq("id", g['id']).execute()
-                                st.success(f"Группа '{g['name']}' удалена!")
+                                supabase.table("dict_medicine_groups").insert({"name": new_group.strip()}).execute()
+                                st.success(f"Группа '{new_group}' добавлена!")
+                                st.cache_data.clear()
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Ошибка (возможно, группа уже есть): {e}")
+                
+                st.divider()
+
+                # === ПРЕПАРАТЫ ===
+                st.subheader("📋 Справочник препаратов")
+                
+                # Фильтр по группам
+                if not df_med_groups.empty:
+                    group_filter = st.selectbox(
+                        "Фильтр по группе", 
+                        ["Все"] + df_med_groups["name"].tolist(),
+                        key="group_filter_med"
+                    )
+                else:
+                    group_filter = "Все"
+
+                # Применяем фильтр
+                df_meds_filtered = df_medicines.copy()
+                if group_filter != "Все" and not df_medicines.empty:
+                    # Оставляем только те препараты, у которых в поле groups есть выбранная группа
+                    df_meds_filtered = df_meds_filtered[df_meds_filtered["groups"].str.contains(group_filter, na=False)]
+                
+                if df_meds_filtered.empty:
+                    st.info("Препаратов нет (или нет в выбранной группе).")
+                else:
+                    # Выводим таблицу
+                    st.dataframe(
+                        df_meds_filtered[["name", "wada_status", "standard_dosage", "standard_frequency", "groups"]].rename(columns={
+                            "name": "Название", "wada_status": "WADA", 
+                            "standard_dosage": "Дозировка", "standard_frequency": "Кратность", "groups": "Группы"
+                        }), 
+                        use_container_width=True, hide_index=True
+                    )
+                    
+                    # Редактирование препарата (в отдельном expander)
+                    with st.expander("✏️ Редактировать / Удалить препарат"):
+                        med_options = {row['name']: row['id'] for _, row in df_meds_filtered.iterrows()}
+                        sel_med_name = st.selectbox("Выберите препарат", list(med_options.keys()), key="edit_dict_med")
+                        
+                        if sel_med_name:
+                            cur_med = df_medicines[df_medicines["id"] == med_options[sel_med_name]].iloc[0]
+                            
+                            with st.form("edit_med_dict_form"):
+                                em_name = st.text_input("Название", value=cur_med.get("name", ""))
+                                em_wada = st.selectbox("WADA", ["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"], index=["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"].index(cur_med.get("wada_status", "Разрешен")))
+                                em_dosage = st.text_input("Стандартная дозировка", value=cur_med.get("standard_dosage") or "")
+                                em_freq = st.text_input("Стандартная кратность", value=cur_med.get("standard_frequency") or "")
+                                
+                                # Группы
+                                if not df_med_groups.empty:
+                                    all_group_names = df_med_groups["name"].tolist()
+                                    # Текущие группы препарата (из строки через запятую)
+                                    cur_groups_str = cur_med.get("groups") or ""
+                                    cur_groups_list = [g.strip() for g in cur_groups_str.split(",") if g.strip()]
+                                    
+                                    em_groups = st.multiselect("Группы", all_group_names, default=[g for g in cur_groups_list if g in all_group_names])
+                                else:
+                                    em_groups = []
+                                
+                                col_save, col_del = st.columns([1, 1])
+                                
+                                with col_save:
+                                    if st.form_submit_button("💾 Сохранить изменения", type="primary"):
+                                        try:
+                                            # 1. Обновляем препарат
+                                            supabase.table("dict_medicines").update({
+                                                "name": em_name.strip(),
+                                                "wada_status": em_wada,
+                                                "standard_dosage": em_dosage.strip() or None,
+                                                "standard_frequency": em_freq.strip() or None
+                                            }).eq("id", cur_med["id"]).execute()
+                                            
+                                            # 2. Обновляем группы (удаляем старые, вставляем новые)
+                                            supabase.table("medicine_group_links").delete().eq("medicine_id", cur_med["id"]).execute()
+                                            for g_name in em_groups:
+                                                g_resp = supabase.table("dict_medicine_groups").select("id").eq("name", g_name).execute()
+                                                if g_resp.data:
+                                                    gid = g_resp.data[0]["id"]
+                                                    supabase.table("medicine_group_links").insert({"medicine_id": cur_med["id"], "group_id": gid}).execute()
+                                                    
+                                            st.success("✅ Препарат обновлен!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+                                            
+                                with col_del:
+                                    if st.form_submit_button("🗑️ Удалить препарат", type="secondary"):
+                                        try:
+                                            supabase.table("dict_medicines").delete().eq("id", cur_med["id"]).execute()
+                                            st.success("✅ Препарат удален!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+                                
+            with d_mkb:
+                st.subheader("📋 Справочник МКБ")
+                
+                if df_diagnoses.empty:
+                    st.info("Справочник пуст.")
+                else:
+                    # Фильтр по классу
+                    class_filter = st.selectbox(
+                        "Фильтр по классу", 
+                        ["Все"] + sorted(df_diagnoses["mkb_class"].dropna().unique().tolist()),
+                        key="class_filter_mkb"
+                    )
+                    
+                    df_mkb_filtered = df_diagnoses.copy()
+                    if class_filter != "Все":
+                        df_mkb_filtered = df_mkb_filtered[df_mkb_filtered["mkb_class"] == class_filter]
+                    
+                    st.dataframe(
+                        df_mkb_filtered[["mkb_code", "name", "mkb_class", "mkb_class_name"]].rename(columns={
+                            "mkb_code": "Код", "name": "Название", "mkb_class": "Класс", "mkb_class_name": "Название класса"
+                        }), 
+                        use_container_width=True, hide_index=True
+                    )
+                    
+                    # Редактирование МКБ
+                    with st.expander("✏️ Редактировать / Удалить код МКБ"):
+                        mkb_options = {f"{row['mkb_code']} — {row['name']}": row['id'] for _, row in df_mkb_filtered.iterrows()}
+                        sel_mkb = st.selectbox("Выберите код МКБ", list(mkb_options.keys()), key="edit_dict_mkb")
+                        
+                        if sel_mkb:
+                            cur_mkb = df_diagnoses[df_diagnoses["id"] == mkb_options[sel_mkb]].iloc[0]
+                            
+                            with st.form("edit_mkb_form"):
+                                em_code = st.text_input("Код МКБ", value=cur_mkb.get("mkb_code", ""))
+                                em_name = st.text_input("Название", value=cur_mkb.get("name", ""))
+                                em_class = st.text_input("Класс", value=cur_mkb.get("mkb_class", ""))
+                                em_class_name = st.text_input("Название класса", value=cur_mkb.get("mkb_class_name", ""))
+                                
+                                col_save, col_del = st.columns([1, 1])
+                                with col_save:
+                                    if st.form_submit_button("💾 Сохранить", type="primary"):
+                                        try:
+                                            supabase.table("dict_diagnoses").update({
+                                                "mkb_code": em_code.strip(),
+                                                "name": em_name.strip(),
+                                                "mkb_class": em_class.strip(),
+                                                "mkb_class_name": em_class_name.strip()
+                                            }).eq("id", cur_mkb["id"]).execute()
+                                            st.success("✅ МКБ обновлен!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+                                            
+                                with col_del:
+                                    if st.form_submit_button("🗑️ Удалить", type="secondary"):
+                                        try:
+                                            supabase.table("dict_diagnoses").delete().eq("id", cur_mkb["id"]).execute()
+                                            st.success("✅ МКБ удален!")
+                                            st.cache_data.clear()
+                                            st.rerun()
+                                        except Exception as e:
+                                            st.error(f"Ошибка: {e}")
+                
+                # Добавление МКБ
+                with st.expander("➕ Добавить код МКБ"):
+                    with st.form("new_mkb_form"):
+                        n_mkb_code = st.text_input("Код МКБ (например, J00)")
+                        n_mkb_name = st.text_input("Название (например, Острый назофарингит)")
+                        n_mkb_class = st.text_input("Класс (например, J)")
+                        n_mkb_class_name = st.text_input("Название класса (например, Болезни органов дыхания)")
+                        
+                        if st.form_submit_button("💾 Сохранить МКБ", type="primary"):
+                            try:
+                                supabase.table("dict_diagnoses").insert({
+                                    "mkb_code": n_mkb_code.strip(),
+                                    "name": n_mkb_name.strip(),
+                                    "mkb_class": n_mkb_class.strip(),
+                                    "mkb_class_name": n_mkb_class_name.strip()
+                                }).execute()
+                                st.success("✅ Код МКБ добавлен!")
                                 st.cache_data.clear()
                                 st.rerun()
                             except Exception as e:
                                 st.error(f"Ошибка: {e}")
-            else:
-                st.info("Групп нет.")
-            
-            # 2. Добавление группы
-            with st.expander("➕ Добавить группу"):
-                new_group = st.text_input("Название группы (например, Противовоспалительные)", key="add_group_input")
-                if st.button("Добавить группу", key="add_group_btn"):
-                    if new_group.strip():
-                        try:
-                            supabase.table("dict_medicine_groups").insert({"name": new_group.strip()}).execute()
-                            st.success(f"Группа '{new_group}' добавлена!")
-                            st.cache_data.clear()
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Ошибка (возможно, группа уже есть): {e}")
-            
-            st.divider()
-
-            # === ПРЕПАРАТЫ ===
-            st.subheader("📋 Справочник препаратов")
-            
-            # Фильтр по группам
-            if not df_med_groups.empty:
-                group_filter = st.selectbox(
-                    "Фильтр по группе", 
-                    ["Все"] + df_med_groups["name"].tolist(),
-                    key="group_filter_med"
-                )
-            else:
-                group_filter = "Все"
-
-            # Применяем фильтр
-            df_meds_filtered = df_medicines.copy()
-            if group_filter != "Все" and not df_medicines.empty:
-                # Оставляем только те препараты, у которых в поле groups есть выбранная группа
-                df_meds_filtered = df_meds_filtered[df_meds_filtered["groups"].str.contains(group_filter, na=False)]
-            
-            if df_meds_filtered.empty:
-                st.info("Препаратов нет (или нет в выбранной группе).")
-            else:
-                # Выводим таблицу
-                st.dataframe(
-                    df_meds_filtered[["name", "wada_status", "standard_dosage", "standard_frequency", "groups"]].rename(columns={
-                        "name": "Название", "wada_status": "WADA", 
-                        "standard_dosage": "Дозировка", "standard_frequency": "Кратность", "groups": "Группы"
-                    }), 
-                    use_container_width=True, hide_index=True
-                )
-                
-                # Редактирование препарата (в отдельном expander)
-                with st.expander("✏️ Редактировать / Удалить препарат"):
-                    med_options = {row['name']: row['id'] for _, row in df_meds_filtered.iterrows()}
-                    sel_med_name = st.selectbox("Выберите препарат", list(med_options.keys()), key="edit_dict_med")
-                    
-                    if sel_med_name:
-                        cur_med = df_medicines[df_medicines["id"] == med_options[sel_med_name]].iloc[0]
-                        
-                        with st.form("edit_med_dict_form"):
-                            em_name = st.text_input("Название", value=cur_med.get("name", ""))
-                            em_wada = st.selectbox("WADA", ["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"], index=["Разрешен", "Запрещен в соревнованиях", "Запрещен всегда"].index(cur_med.get("wada_status", "Разрешен")))
-                            em_dosage = st.text_input("Стандартная дозировка", value=cur_med.get("standard_dosage") or "")
-                            em_freq = st.text_input("Стандартная кратность", value=cur_med.get("standard_frequency") or "")
-                            
-                            # Группы
-                            if not df_med_groups.empty:
-                                all_group_names = df_med_groups["name"].tolist()
-                                # Текущие группы препарата (из строки через запятую)
-                                cur_groups_str = cur_med.get("groups") or ""
-                                cur_groups_list = [g.strip() for g in cur_groups_str.split(",") if g.strip()]
-                                
-                                em_groups = st.multiselect("Группы", all_group_names, default=[g for g in cur_groups_list if g in all_group_names])
-                            else:
-                                em_groups = []
-                            
-                            col_save, col_del = st.columns([1, 1])
-                            
-                            with col_save:
-                                if st.form_submit_button("💾 Сохранить изменения", type="primary"):
-                                    try:
-                                        # 1. Обновляем препарат
-                                        supabase.table("dict_medicines").update({
-                                            "name": em_name.strip(),
-                                            "wada_status": em_wada,
-                                            "standard_dosage": em_dosage.strip() or None,
-                                            "standard_frequency": em_freq.strip() or None
-                                        }).eq("id", cur_med["id"]).execute()
-                                        
-                                        # 2. Обновляем группы (удаляем старые, вставляем новые)
-                                        supabase.table("medicine_group_links").delete().eq("medicine_id", cur_med["id"]).execute()
-                                        for g_name in em_groups:
-                                            g_resp = supabase.table("dict_medicine_groups").select("id").eq("name", g_name).execute()
-                                            if g_resp.data:
-                                                gid = g_resp.data[0]["id"]
-                                                supabase.table("medicine_group_links").insert({"medicine_id": cur_med["id"], "group_id": gid}).execute()
-                                                
-                                        st.success("✅ Препарат обновлен!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-                                        
-                            with col_del:
-                                if st.form_submit_button("🗑️ Удалить препарат", type="secondary"):
-                                    try:
-                                        supabase.table("dict_medicines").delete().eq("id", cur_med["id"]).execute()
-                                        st.success("✅ Препарат удален!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-                            
-        with d_mkb:
-            st.subheader("📋 Справочник МКБ")
-            
-            if df_diagnoses.empty:
-                st.info("Справочник пуст.")
-            else:
-                # Фильтр по классу
-                class_filter = st.selectbox(
-                    "Фильтр по классу", 
-                    ["Все"] + sorted(df_diagnoses["mkb_class"].dropna().unique().tolist()),
-                    key="class_filter_mkb"
-                )
-                
-                df_mkb_filtered = df_diagnoses.copy()
-                if class_filter != "Все":
-                    df_mkb_filtered = df_mkb_filtered[df_mkb_filtered["mkb_class"] == class_filter]
-                
-                st.dataframe(
-                    df_mkb_filtered[["mkb_code", "name", "mkb_class", "mkb_class_name"]].rename(columns={
-                        "mkb_code": "Код", "name": "Название", "mkb_class": "Класс", "mkb_class_name": "Название класса"
-                    }), 
-                    use_container_width=True, hide_index=True
-                )
-                
-                # Редактирование МКБ
-                with st.expander("✏️ Редактировать / Удалить код МКБ"):
-                    mkb_options = {f"{row['mkb_code']} — {row['name']}": row['id'] for _, row in df_mkb_filtered.iterrows()}
-                    sel_mkb = st.selectbox("Выберите код МКБ", list(mkb_options.keys()), key="edit_dict_mkb")
-                    
-                    if sel_mkb:
-                        cur_mkb = df_diagnoses[df_diagnoses["id"] == mkb_options[sel_mkb]].iloc[0]
-                        
-                        with st.form("edit_mkb_form"):
-                            em_code = st.text_input("Код МКБ", value=cur_mkb.get("mkb_code", ""))
-                            em_name = st.text_input("Название", value=cur_mkb.get("name", ""))
-                            em_class = st.text_input("Класс", value=cur_mkb.get("mkb_class", ""))
-                            em_class_name = st.text_input("Название класса", value=cur_mkb.get("mkb_class_name", ""))
-                            
-                            col_save, col_del = st.columns([1, 1])
-                            with col_save:
-                                if st.form_submit_button("💾 Сохранить", type="primary"):
-                                    try:
-                                        supabase.table("dict_diagnoses").update({
-                                            "mkb_code": em_code.strip(),
-                                            "name": em_name.strip(),
-                                            "mkb_class": em_class.strip(),
-                                            "mkb_class_name": em_class_name.strip()
-                                        }).eq("id", cur_mkb["id"]).execute()
-                                        st.success("✅ МКБ обновлен!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-                                        
-                            with col_del:
-                                if st.form_submit_button("🗑️ Удалить", type="secondary"):
-                                    try:
-                                        supabase.table("dict_diagnoses").delete().eq("id", cur_mkb["id"]).execute()
-                                        st.success("✅ МКБ удален!")
-                                        st.cache_data.clear()
-                                        st.rerun()
-                                    except Exception as e:
-                                        st.error(f"Ошибка: {e}")
-            
-            # Добавление МКБ
-            with st.expander("➕ Добавить код МКБ"):
-                with st.form("new_mkb_form"):
-                    n_mkb_code = st.text_input("Код МКБ (например, J00)")
-                    n_mkb_name = st.text_input("Название (например, Острый назофарингит)")
-                    n_mkb_class = st.text_input("Класс (например, J)")
-                    n_mkb_class_name = st.text_input("Название класса (например, Болезни органов дыхания)")
-                    
-                    if st.form_submit_button("💾 Сохранить МКБ", type="primary"):
-                        try:
-                            supabase.table("dict_diagnoses").insert({
-                                "mkb_code": n_mkb_code.strip(),
-                                "name": n_mkb_name.strip(),
-                                "mkb_class": n_mkb_class.strip(),
-                                "mkb_class_name": n_mkb_class_name.strip()
-                            }).execute()
-                            st.success("✅ Код МКБ добавлен!")
-                            st.cache_data.clear()
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Ошибка: {e}")
