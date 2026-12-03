@@ -718,13 +718,20 @@ else:
                         has_pending = True
                         continue
                     
-                    # Проверяем оценку (СРАВНИВАЕМ КАК ЦЕЛЫЕ ЧИСЛА, ЧТОБЫ ИЗБЕЖАТЬ 10.0 vs 10)
+                    # Проверяем оценку (СРАВНИВАЕМ КАК ЦЕЛЫЕ ЧИСЛА, ПРЕДВАРИТЕЛЬНО УБРАВ ПУСТЫЕ)
                     if not df_today_rpe.empty:
-                        # Приводим обе колонки к int, затем к str для надежности
-                        rpe_aid = df_today_rpe["athlete_id"].astype(float).astype(int).astype(str)
-                        rpe_sid = df_today_rpe["session_id"].astype(float).astype(int).astype(str)
+                        # 1. Создаем копию, чтобы не ломать основной датафрейм
+                        df_rpe_clean = df_today_rpe.copy()
                         
-                        my_rpe = df_today_rpe[
+                        # 2. Удаляем строки, где athlete_id или session_id равны None/NaN
+                        df_rpe_clean = df_rpe_clean.dropna(subset=["athlete_id", "session_id"])
+                        
+                        # 3. Теперь безопасно конвертируем в int и строку
+                        rpe_aid = df_rpe_clean["athlete_id"].astype(int).astype(str)
+                        rpe_sid = df_rpe_clean["session_id"].astype(int).astype(str)
+                        
+                        # 4. Ищем совпадение
+                        my_rpe = df_rpe_clean[
                             (rpe_aid == str(int(aid))) & 
                             (rpe_sid == str(int(session_id)))
                         ]
