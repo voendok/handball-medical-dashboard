@@ -2231,7 +2231,59 @@ else:
                 st.line_chart(rpe_by_day, use_container_width=True)
             else:
                 st.info("Нет данных RPE за этот период.")
-
+                
+        # 3. Травматизм
+        with chart_tab3:
+            if not df_an_injuries.empty:
+                # --- БЛОК 1: Общие метрики ---
+                total_injuries = len(df_an_injuries)
+                total_days_lost = df_an_injuries["days_lost"].fillna(0).sum()
+                
+                c1, c2 = st.columns(2)
+                c1.metric("Всего травм за период", total_injuries)
+                c2.metric("Суммарно пропущено дней", int(total_days_lost))
+                
+                st.divider()
+                
+                # --- БЛОК 2: Карта травм (по частям тела) ---
+                st.markdown("**🦵 Какие части тела травмируются чаще всего?**")
+                
+                # Считаем количество травм по частям тела
+                injury_by_part = df_an_injuries["body_part"].value_counts().reset_index()
+                injury_by_part.columns = ["Часть тела", "Количество"]
+                st.bar_chart(injury_by_part.set_index("Часть тела"), use_container_width=True)
+                
+                st.divider()
+                
+                # --- БЛОК 3: Кто пропустил больше всего дней ---
+                st.markdown("**📉 Рейтинг по пропущенным дням**")
+                st.info("Показывает, кто из спортсменок пропустил больше всего дней из-за травм за выбранный период.")
+                
+                # Группируем по спортсменке, суммируем пропущенные дни
+                days_by_athlete = df_an_injuries.groupby("full_name")["days_lost"].sum().reset_index()
+                days_by_athlete = days_by_athlete.sort_values("days_lost", ascending=False)
+                
+                # Форматируем вывод (убираем лишние нули)
+                days_by_athlete = days_by_athlete.rename(columns={"full_name": "ФИО", "days_lost": "Пропущено дней"})
+                days_by_athlete["Пропущено дней"] = days_by_athlete["Пропущено дней"].astype(int)
+                
+                st.dataframe(days_by_athlete, use_container_width=True, hide_index=True)
+                
+                st.divider()
+                
+                # --- БЛОК 4: Динамика травм ---
+                st.markdown("**📅 Хронология травм**")
+                st.info("Обратите внимание на даты: были ли всплески травм после тяжелых сборов или игр?")
+                
+                # Группируем по датам (чтобы увидеть всплески)
+                injuries_by_date = df_an_injuries.groupby("incident_date").size().reset_index(name="Количество")
+                # Переводим дату в читаемый вид для графика
+                injuries_by_date["incident_date"] = pd.to_datetime(injuries_by_date["incident_date"]).dt.strftime('%d.%m')
+                
+                st.bar_chart(injuries_by_date.set_index("incident_date"), use_container_width=True)
+                
+            else:
+                st.success("✅ За этот период травм не зафиксировано! Отличная работа.")
     # ------------------------------------------
     # ВКЛАДКА 4: СПРАВОЧНИКИ
     # ------------------------------------------
