@@ -2060,7 +2060,64 @@ else:
         # 2. Нагрузка (RPE)
         with chart_tab2:
             if not df_an_rpe.empty:
-                st.markdown("**Средний RPE по типам тренировок (чем выше, тем тяжелее)**")
+                # --- БЛОК: Сравнение оценок Тренера и Спортсменок ---
+                st.markdown("### ⚖️ Сравнение оценок: Тренер vs Спортсменки")
+                st.info("Разница показывает, насколько тренировка оказалась тяжелее (+) или легче (-) для команды, по сравнению с оценкой тренера.")
+                
+                # 1. Получаем оценки тренеров из базы
+                r_coach = supabase.table("session_rpe") \
+                    .select("session_id, rpe_score, coach_id, training_sessions(session_date, session_type)") \
+                    .not_.is_("coach_id", "null").execute()
+                df_coach_rpe = pd.DataFrame(r_coach.data)
+                
+                if not df_coach_rpe.empty:
+                    df_coach_rpe["session_date"] = df_coach_rpe["training_sessions"].apply(lambda x: x["session_date"] if x else None)
+                    df_coach_rpe["session_type"] = df_coach_rpe["training_sessions"].apply(lambda x: x["session_type"] if x else None)
+                    df_coach_rpe = df_coach_rpe.drop(columns=["training_sessions"])
+                    df_coach_rpe["session_date"] = pd.to_datetime(df_coach_rpe["session_date"]).dt.date
+                    
+                    # Фильтруем по выбранному периоду
+                    df_coach_rpe = df_coach_rpe[df_coach_rpe["session_date"] >= cutoff_date]
+                    
+                    # 2. Считаем средний RPE спортсменок по каждой тренировке
+                    athlete_avg = df_an_rpe[df_an_rpe["rpe_score"].notna()].groupby(["session_date", "session_type"])["rpe_score"].mean().reset_index()
+                    athlete_avg.rename(columns={"rpe_score": "Спортсменки"}, inplace=True)
+                    
+                    # 3. Соединяем с оценкой тренера
+                    merged = pd.merge(df_coach_rpe, athlete_avg, on=["session_date", "session_type"], how="inner")
+                    
+                    if not merged.empty:
+                        # Считаем разницу
+                        merged["Разница (Тренер - Спортсменки)"] = merged["rpe_score"] - merged["Спортсменки"]
+                        
+                        # Сортируем по дате
+                        merged = merged.sort_values("session_date", ascending=False)
+                        
+                        # Выводим таблицу
+                        show_df = merged[["session_date", "session_type", "rpe_score", "Спортсменки", "Разница (Тренер - Спортсменки)"]].copy()
+                        show_df.columns = ["Дата", "Тип", "Оценка тренера", "Ср. оценка спортсменок", "Разница"]
+                        
+                        # Подсветка: если разница > 2 или < -2 — это важно
+                        def highlight_delta(val):
+                            try:
+                                v = float(val)
+                                if v > 2: return "background-color: #ffcccc" # Красный (слишком тяжело)
+                                if v < -2: return "background-color: #ccffcc" # Зеленый (слишком легко)
+                            except: pass
+                            return ""
+                        
+                        styled_df = show_df.style.map(highlight_delta, subset=["Разница"])
+                        st.dataframe(styled_df, use_container_width=True, hide_index=True)
+                        
+                    else:
+                        st.warning("Нет тренировок, где есть и оценка тренера, и оценки спортсменок.")
+                else:
+                    st.info("Тренер пока не оценивал тренировки за этот период.")
+
+                st.divider()
+
+                # --- СУЩЕСТВУЮЩИЕ ГРАФИКИ ---
+                st.markdown("**Средний RPE по типам тренировок**")
                 rpe_by_type = df_an_rpe.groupby("session_type")["rpe_score"].mean().reset_index()
                 st.bar_chart(rpe_by_type.set_index("session_type"), use_container_width=True)
                 
@@ -2069,7 +2126,7 @@ else:
                 rpe_by_day = rpe_by_day.sort_values("session_date").set_index("session_date")
                 st.line_chart(rpe_by_day, use_container_width=True)
             else:
-                st.info("Нет данных RPE за этот период. (Возможно, тренер еще не выставил оценки).")
+                st.info("Нет данных RPE за этот период.")
 
         # 3. Травматизм
         with chart_tab3:
