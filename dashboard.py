@@ -718,22 +718,26 @@ else:
                         has_pending = True
                         continue
                     
-                    # Проверяем оценку (СРАВНИВАЕМ КАК ЦЕЛЫЕ ЧИСЛА, ПРЕДВАРИТЕЛЬНО УБРАВ ПУСТЫЕ)
+                    # Проверяем оценку (БЕЗОПАСНАЯ КОНВЕРТАЦИЯ ТИПОВ)
                     if not df_today_rpe.empty:
-                        # 1. Создаем копию, чтобы не ломать основной датафрейм
+                        # 1. Делаем копию
                         df_rpe_clean = df_today_rpe.copy()
                         
-                        # 2. Удаляем строки, где athlete_id или session_id равны None/NaN
+                        # 2. Безопасно конвертируем в числа (если там строка, она станет числом; если мусор — станет NaN)
+                        df_rpe_clean["athlete_id"] = pd.to_numeric(df_rpe_clean["athlete_id"], errors='coerce')
+                        df_rpe_clean["session_id"] = pd.to_numeric(df_rpe_clean["session_id"], errors='coerce')
+                        
+                        # 3. Удаляем строки, где конвертация не удалась (NaN)
                         df_rpe_clean = df_rpe_clean.dropna(subset=["athlete_id", "session_id"])
                         
-                        # 3. Теперь безопасно конвертируем в int и строку
-                        rpe_aid = df_rpe_clean["athlete_id"].astype(int).astype(str)
-                        rpe_sid = df_rpe_clean["session_id"].astype(int).astype(str)
+                        # 4. Конвертируем в int для надежности
+                        df_rpe_clean["athlete_id"] = df_rpe_clean["athlete_id"].astype(int)
+                        df_rpe_clean["session_id"] = df_rpe_clean["session_id"].astype(int)
                         
-                        # 4. Ищем совпадение
+                        # 5. Ищем совпадение
                         my_rpe = df_rpe_clean[
-                            (rpe_aid == str(int(aid))) & 
-                            (rpe_sid == str(int(session_id)))
+                            (df_rpe_clean["athlete_id"] == int(aid)) & 
+                            (df_rpe_clean["session_id"] == int(session_id))
                         ]
                         
                         if my_rpe.empty:
