@@ -1400,45 +1400,79 @@ else:
 
                             # Форма загрузки НОВОГО документа
                             with st.expander("➕ Загрузить новый PDF-файл"):
+                                # --- Хелперы для безопасного имени файла ---
+                                import re
+                                from datetime import datetime
+
+                                TRANSLIT = {
+                                    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z',
+                                    'и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r',
+                                    'с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts','ч':'ch','ш':'sh',
+                                    'щ':'shch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya',
+                                    'А':'A','Б':'B','В':'V','Г':'G','Д':'D','Е':'E','Ё':'E','Ж':'Zh','З':'Z',
+                                    'И':'I','Й':'Y','К':'K','Л':'L','М':'M','Н':'N','О':'O','П':'P','Р':'R',
+                                    'С':'S','Т':'T','У':'U','Ф':'F','Х':'Kh','Ц':'Ts','Ч':'Ch','Ш':'Sh',
+                                    'Щ':'Shch','Ъ':'','Ы':'Y','Ь':'','Э':'E','Ю':'Yu','Я':'Ya'
+                                }
+
+                                def sanitize_filename(filename: str) -> str:
+                                    # Транслитерируем кириллицу
+                                    name = ''.join(TRANSLIT.get(ch, ch) for ch in filename)
+                                    # Оставляем только безопасные символы
+                                    name = re.sub(r'[^A-Za-z0-9._-]', '_', name)
+                                    return name or "document.pdf"
+
                                 with st.form("new_doc_form", clear_on_submit=True):
                                     d_c1, d_c2 = st.columns(2)
                                     with d_c1:
                                         d_date = st.date_input("Дата обследования", value=date.today())
                                         d_cat = st.selectbox("Категория", categories)
-                                        d_type = st.selectbox("Тип документа (document_type)",
-                                                              ["Прочее", "Анализы", "Анализ крови", "Биохимия", "ОАК", "МРТ",
-                                                               "Рентген", "УЗИ", "ЭКГ", "Заключение врача", "Сертификат прививки", "Протокол теста"])
+                                        # document_type — только из разрешённого списка
+                                        d_type = st.selectbox(
+                                            "Тип документа",
+                                            [
+                                                "Прочее", "Анализы", "Анализ крови", "Биохимия",
+                                                "ОАК", "МРТ", "Рентген", "УЗИ", "ЭКГ",
+                                                "Заключение врача", "Сертификат прививки",
+                                                "Протокол теста"
+                                            ]
+                                        )
                                     with d_c2:
-                                        d_comment = st.text_area("Комментарий")
+                                        d_comment = st.text_area("Комментарий (например, Спировелоэргометрия)")
                                         uploaded_file = st.file_uploader("Выберите PDF-файл", type=["pdf"])
-                                    
+
                                     if st.form_submit_button("💾 Загрузить", type="primary"):
                                         if not uploaded_file:
                                             st.error("Выберите файл.")
                                         else:
                                             try:
-                                                import re
-                                                file_name = re.sub(r'[^A-Za-z0-9._-]', '_', uploaded_file.name)
+                                                # 1. Санитизируем имя + уникальный префикс (чтобы избежать 409)
+                                                clean_name = sanitize_filename(uploaded_file.name)
+                                                unique_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
+                                                file_name = f"{unique_prefix}_{clean_name}"
                                                 file_path = f"{selected_aid}/{file_name}"
-                                                
-                                                # Загружаем в Storage
+
+                                                # 2. Загружаем в Storage (с upsert на всякий случай)
                                                 supabase.storage.from_("medical_documents").upload(
                                                     path=file_path,
                                                     file=uploaded_file.getvalue(),
-                                                    file_options={"content-type": "application/pdf"}
+                                                    file_options={
+                                                        "content-type": "application/pdf",
+                                                        "upsert": "true"
+                                                    }
                                                 )
-                                                
-                                                # Сохраняем в БД
+
+                                                # 3. Сохраняем в БД
                                                 supabase.table("documents").insert({
                                                     "athlete_id": selected_aid,
                                                     "upload_date": d_date.isoformat(),
-                                                    "document_type": d_type if d_type else "Прочее", # Должно совпадать с CHECK
+                                                    "document_type": d_type,   # гарантированно из CHECK-списка
                                                     "category": d_cat,
                                                     "file_path": file_path,
                                                     "file_name": file_name,
                                                     "comment": d_comment.strip() or None
                                                 }).execute()
-                                                
+
                                                 st.success("✅ Документ загружен!")
                                                 st.cache_data.clear()
                                                 st.rerun()
