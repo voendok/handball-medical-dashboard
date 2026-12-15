@@ -1405,7 +1405,9 @@ else:
                                     with d_c1:
                                         d_date = st.date_input("Дата обследования", value=date.today())
                                         d_cat = st.selectbox("Категория", categories)
-                                        d_type = st.text_input("Наименование (ОАК, МРТ, ЭКГ...)")
+                                        d_type = st.selectbox("Тип документа (document_type)",
+                                                              ["Прочее", "Анализы", "Анализ крови", "Биохимия", "ОАК", "МРТ",
+                                                               "Рентген", "УЗИ", "ЭКГ", "Заключение врача", "Сертификат прививки", "Протокол теста"])
                                     with d_c2:
                                         d_comment = st.text_area("Комментарий")
                                         uploaded_file = st.file_uploader("Выберите PDF-файл", type=["pdf"])
