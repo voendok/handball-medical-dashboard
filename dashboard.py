@@ -1415,6 +1415,7 @@ else:
                                             st.error("Выберите файл.")
                                         else:
                                             try:
+                                                import re
                                                 file_name = re.sub(r'[^A-Za-z0-9._-]', '_', uploaded_file.name)
                                                 file_path = f"{selected_aid}/{file_name}"
                                                 
