@@ -1415,7 +1415,7 @@ else:
                                             st.error("Выберите файл.")
                                         else:
                                             try:
-                                                file_name = uploaded_file.name
+                                                file_name = re.sub(r'[^A-Za-z0-9._-]', '_', uploaded_file.name)
                                                 file_path = f"{selected_aid}/{file_name}"
                                                 
                                                 # Загружаем в Storage
